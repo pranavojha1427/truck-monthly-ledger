@@ -1,0 +1,30 @@
+{
+  "name": "truck-monthly-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Monthly truck trip ledger, 10-day hissab, driver wages, kharcha tracker, and report generator",
+  "scripts": {
+    "dev:server": "node --no-warnings --watch server/index.js",
+    "dev:client": "vite",
+    "dev": "node scripts/dev.js",
+    "build": "vite build",
+    "build:pages": "node scripts/build-pages.js",
+    "deploy:pages": "node scripts/deploy-pages.js",
+    "start": "node --no-warnings server/index.js",
+    "test": "node --no-warnings --test tests/*.test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.5",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.5",
+    "vite": "^6.3.5"
+  }
+}
