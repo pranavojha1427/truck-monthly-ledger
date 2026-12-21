@@ -4,10 +4,9 @@ import {
   ArrowDownLeft,
   Calendar,
   CheckCircle2,
-  HandCoins,
+  FileSpreadsheet,
   Plus,
 } from 'lucide-react';
-import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { api } from '../api/client';
 import {
   formatDateFull,
@@ -16,6 +15,7 @@ import {
   formatMonthLabel,
   getDefaultDateForMonth,
 } from '../utils/format';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 function getLastDayOfMonth(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
@@ -32,7 +32,39 @@ function getDefaultHissabRange(monthKey, trips = []) {
     if (day <= 20) return { from: `${monthKey}-11`, to: `${monthKey}-20` };
     return { from: `${monthKey}-21`, to: getLastDayOfMonth(monthKey) };
   }
-  return { from: `${monthKey}-01`, to: `${monthKey}-10` };
+  return { from: `${monthKey}-01`, to: getLastDayOfMonth(monthKey) };
+}
+
+function parseHissabItems(h) {
+  try {
+    const parsed = typeof h.items_json === 'string' ? JSON.parse(h.items_json) : h.items_json;
+    if (parsed && typeof parsed === 'object') {
+      return {
+        expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+        collections: Array.isArray(parsed.collections) ? parsed.collections : [],
+      };
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return { expenses: [], collections: [] };
+}
+
+function classifyExpenseCategory(label) {
+  const lower = String(label || '').toLowerCase();
+  if (lower.includes('diesel') || lower.includes('tel') || lower.includes('fuel')) {
+    return 'Extra Diesel';
+  }
+  if (lower.includes('tyre') || lower.includes('puncture')) {
+    return 'Tyre & Puncture';
+  }
+  if (lower.includes('toll') || lower.includes('challan') || lower.includes('rto')) {
+    return 'Toll / Challan / RTO';
+  }
+  if (lower.includes('mistri') || lower.includes('grease') || lower.includes('repair') || lower.includes('service')) {
+    return 'Maintenance & Repairs';
+  }
+  return 'Other Kharcha';
 }
 
 export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify }) {
@@ -50,31 +82,47 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
   const [fromDate, setFromDate] = useState(initialRange.from);
   const [toDate, setToDate] = useState(initialRange.to);
   const [hissabDate, setHissabDate] = useState(initialRange.to);
-  const [driverWage, setDriverWage] = useState('');
+
+  const [khoraki, setKhoraki] = useState('');
   const [paidCash, setPaidCash] = useState('');
   const [paidUpi, setPaidUpi] = useState('');
   const [hissabNotes, setHissabNotes] = useState('');
+
+  // Quick inline item adders inside the Excel Hissab sheet
+  const [newExpAmount, setNewExpAmount] = useState('');
+  const [newExpLabel, setNewExpLabel] = useState('');
+  const [newExpDate, setNewExpDate] = useState(initialRange.to);
+
+  const [newPayAmount, setNewPayAmount] = useState('');
+  const [newPayDate, setNewPayDate] = useState(initialRange.to);
+  const [newPayMode, setNewPayMode] = useState('upi');
+
   const [preview, setPreview] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [savingHissab, setSavingHissab] = useState(false);
+  const [saving, setSaving] = useState(false);
 
+  // Separate standalone receipt for old / next-month Baki
   const [colForm, setColForm] = useState({
     collection_date: getDefaultDateForMonth(monthKey),
     amount: '',
     payment_mode: 'UPI',
     note: '',
   });
-  const [savingCol, setSavingCol] = useState(false);
 
   useEffect(() => {
     const r = getDefaultHissabRange(monthKey, trips);
     setFromDate(r.from);
     setToDate(r.to);
     setHissabDate(r.to);
-    setDriverWage('');
+    setNewExpDate(r.to);
+    setNewPayDate(r.to);
+    setKhoraki('');
     setPaidCash('');
     setPaidUpi('');
     setHissabNotes('');
+    setNewExpAmount('');
+    setNewExpLabel('');
+    setNewPayAmount('');
     setColForm({
       collection_date: getDefaultDateForMonth(monthKey),
       amount: '',
@@ -98,41 +146,129 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
 
   useEffect(() => {
     fetchPreview();
-  }, [fetchPreview, summary?.totals?.trip_rows, summary?.totals?.total_kharcha, hissabs.length, collections.length]);
+  }, [
+    fetchPreview,
+    summary?.totals?.trip_rows,
+    summary?.totals?.total_kharcha,
+    hissabs.length,
+    collections.length,
+  ]);
 
-  const wageNum = Number(driverWage) || 0;
+  const khorakiNum = Number(khoraki) || 0;
   const cashNum = Number(paidCash) || 0;
   const upiNum = Number(paidUpi) || 0;
-  const periodNet = (preview?.period_before_wage || 0) - wageNum;
-  const totalPayableNow = (preview?.previous_unpaid_baki || 0) + periodNet;
-  const closingBakiAfter = totalPayableNow - cashNum - upiNum;
+  const totalHuaBachat = preview?.bachat_before_khoraki || 0;
+  const leftAmount = totalHuaBachat - khorakiNum;
+  const finalClosingBaki = leftAmount - cashNum - upiNum;
 
   function applyPreset(kind) {
+    let f = `${monthKey}-01`;
+    let t = getLastDayOfMonth(monthKey);
     if (kind === '1-10') {
-      setFromDate(`${monthKey}-01`);
-      setToDate(`${monthKey}-10`);
-      setHissabDate(`${monthKey}-10`);
+      t = `${monthKey}-10`;
     } else if (kind === '11-20') {
-      setFromDate(`${monthKey}-11`);
-      setToDate(`${monthKey}-20`);
-      setHissabDate(`${monthKey}-20`);
+      f = `${monthKey}-11`;
+      t = `${monthKey}-20`;
     } else if (kind === '21-end') {
-      const end = getLastDayOfMonth(monthKey);
-      setFromDate(`${monthKey}-21`);
-      setToDate(end);
-      setHissabDate(end);
-    } else {
-      const end = getLastDayOfMonth(monthKey);
-      setFromDate(`${monthKey}-01`);
-      setToDate(end);
-      setHissabDate(end);
+      f = `${monthKey}-21`;
+    }
+    setFromDate(f);
+    setToDate(t);
+    setHissabDate(t);
+    setNewExpDate(t);
+    setNewPayDate(t);
+  }
+
+  async function handleQuickAddExpense(e) {
+    if (e) e.preventDefault();
+    if (!truck) return;
+    const amt = Number(newExpAmount);
+    if (!amt || amt <= 0) {
+      onNotify('Enter expense amount first.', 'error');
+      return;
+    }
+    const label = newExpLabel.trim() || 'kharcha';
+    setSaving(true);
+    try {
+      await api.addExpense({
+        truck_id: truck.id,
+        month_key: newExpDate.slice(0, 7),
+        expense_date: newExpDate,
+        category: classifyExpenseCategory(label),
+        description: label,
+        amount: amt,
+        payment_mode: 'Cash',
+        paid_by: 'driver',
+      });
+      setNewExpAmount('');
+      setNewExpLabel('');
+      await onChanged();
+      await fetchPreview();
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteExpenseItem(expenseId) {
+    setSaving(true);
+    try {
+      await api.deleteExpense(expenseId);
+      await onChanged();
+      await fetchPreview();
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleQuickAddPayment(e) {
+    if (e) e.preventDefault();
+    if (!truck) return;
+    const amt = Number(newPayAmount);
+    if (!amt || amt <= 0) {
+      onNotify('Enter payment amount first.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.addDriverCollection({
+        truck_id: truck.id,
+        month_key: newPayDate.slice(0, 7),
+        collection_date: newPayDate,
+        amount: amt,
+        payment_mode: newPayMode === 'cash' ? 'Cash' : 'UPI',
+        note: 'Dated payment',
+      });
+      setNewPayAmount('');
+      await onChanged();
+      await fetchPreview();
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteCollectionItem(collectionId) {
+    setSaving(true);
+    try {
+      await api.deleteDriverCollection(collectionId);
+      await onChanged();
+      await fetchPreview();
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleSaveHissab(e) {
     e.preventDefault();
     if (!truck) return;
-    setSavingHissab(true);
+    setSaving(true);
     try {
       await api.createHissab({
         truck_id: truck.id,
@@ -140,35 +276,35 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
         hissab_date: hissabDate,
         from_date: fromDate,
         to_date: toDate,
-        driver_wage_deducted: wageNum,
+        driver_wage_deducted: khorakiNum,
         paid_cash: cashNum,
         paid_upi: upiNum,
         notes: hissabNotes.trim(),
       });
-      setDriverWage('');
+      setKhoraki('');
       setPaidCash('');
       setPaidUpi('');
       setHissabNotes('');
-      onNotify('Hissab saved and unsettled trips marked settled.', 'success');
+      onNotify('Hissab saved! Trips and expenses marked settled.', 'success');
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
     } finally {
-      setSavingHissab(false);
+      setSaving(false);
     }
   }
 
   async function handleDeleteHissab(id) {
     try {
       await api.deleteHissab(id);
-      onNotify('Hissab undone. Trips and expenses are unsettled again.', 'success');
+      onNotify('Hissab undone. Trips and items returned to open list.', 'success');
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
     }
   }
 
-  async function handleAddCollection(e) {
+  async function handleAddStandaloneCollection(e) {
     e.preventDefault();
     if (!truck) return;
     const amt = Number(colForm.amount);
@@ -176,7 +312,7 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
       onNotify('Enter an amount greater than 0.', 'error');
       return;
     }
-    setSavingCol(true);
+    setSaving(true);
     try {
       await api.addDriverCollection({
         truck_id: truck.id,
@@ -187,361 +323,631 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
         note: colForm.note.trim(),
       });
       setColForm((prev) => ({ ...prev, amount: '', note: '' }));
-      onNotify('Payment received from driver recorded.', 'success');
+      onNotify('Payment received from driver saved.', 'success');
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
     } finally {
-      setSavingCol(false);
+      setSaving(false);
     }
   }
-
-  async function handleDeleteCollection(id) {
-    try {
-      await api.deleteDriverCollection(id);
-      onNotify('Collection entry deleted.', 'success');
-      await onChanged();
-    } catch (err) {
-      onNotify(err.message, 'error');
-    }
-  }
-
-  const hasClosingBaki = totals.closing_baki > 0.01;
 
   return (
     <div className="space-y-5">
-      {/* Carry-Forward & Live Driver Khata Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Prev Month Baki (Carry-Forward)
-          </div>
-          <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
-            {formatINR(totals.opening_baki)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Unpaid profit carried into {formatMonthLabel(monthKey)}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            This Month Driver Net
-          </div>
-          <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
-            {formatINR(totals.current_month_driver_net)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {totals.unsettled_trips_count} unsettled trip(s) ({formatINR(totals.unsettled_bhada)})
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Received from Driver
-          </div>
-          <div className="mt-1.5 text-xl font-bold text-emerald-700 tabular-nums">
-            {formatINR(totals.received_total)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            Cash: {formatINR(totals.received_cash)} · UPI: {formatINR(totals.received_upi)}
-          </div>
-        </div>
-
-        <div
-          className={`rounded-xl border p-4 shadow-xs ${
-            hasClosingBaki
-              ? 'border-amber-300 bg-amber-50/70'
-              : 'border-emerald-200 bg-emerald-50/60'
-          }`}
-        >
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-            Balance Left with Driver
-          </div>
-          <div
-            className={`mt-1.5 text-xl font-bold tabular-nums ${
-              hasClosingBaki ? 'text-amber-800' : 'text-emerald-700'
-            }`}
-          >
-            {formatINR(totals.closing_baki)}
-          </div>
-          <div className="mt-1 text-xs text-slate-600">
-            {hasClosingBaki
-              ? 'Carries forward to next month if unpaid'
-              : 'All cleared for this month'}
-          </div>
-        </div>
-      </div>
-
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Take 10-Day / Custom Hissab */}
-        <form
-          onSubmit={handleSaveHissab}
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-6"
-        >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="rounded-lg bg-teal-50 p-2 text-teal-700">
-                <HandCoins className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  1. Choose Dates &amp; Take Driver Hissab
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Fuel, Maal, Kharcha &amp; Salary are subtracted from Bhada automatically.
-                </p>
+        {/* Left: Exact Excel-Style Hissab Sheet */}
+        <div className="space-y-4 lg:col-span-7">
+          <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs">
+            {/* Period Picker Header */}
+            <div className="border-b border-slate-300 bg-slate-50 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-1.5 text-sm font-semibold text-white">
+                    <FileSpreadsheet className="h-4 w-4" />
+                    1. Choose Dates &amp; Take Hissab
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: '1-10', label: '1st – 10th' },
+                    { id: '11-20', label: '11th – 20th' },
+                    { id: '21-end', label: '21st – End' },
+                    { id: 'full', label: 'Full Month' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p.id)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-emerald-700 hover:bg-emerald-50"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">From Date</span>
+                  <input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => setFromDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">To Date</span>
+                  <input
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Hissab Date</span>
+                  <input
+                    type="date"
+                    value={hissabDate}
+                    onChange={(e) => setHissabDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-sm"
+                  />
+                </label>
               </div>
             </div>
-          </div>
 
-          {/* Preset 10-day Period Buttons */}
-          <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-medium text-slate-500">Quick period:</span>
-            {[
-              { id: '1-10', label: '1st – 10th' },
-              { id: '11-20', label: '11th – 20th' },
-              { id: '21-end', label: '21st – End' },
-              { id: 'full', label: 'Full Month' },
-            ].map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+            {preview?.pending_bhada_count > 0 && (
+              <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                <span className="flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  {preview.pending_bhada_count} trip(s) in these dates still have missing Bhada.
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenTrips}
+                  className="font-bold text-amber-900 underline"
+                >
+                  Add Bhada First
+                </button>
+              </div>
+            )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">From Date</span>
-              <input
-                type="date"
-                required
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">To Date</span>
-              <input
-                type="date"
-                required
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Hissab Date</span>
-              <input
-                type="date"
-                required
-                value={hissabDate}
-                onChange={(e) => setHissabDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-              />
-            </label>
-          </div>
-
-          {preview?.pending_bhada_count > 0 && (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <span className="flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-                {preview.pending_bhada_count} trip(s) in this range still have Pending Bhada.
-              </span>
-              <button
-                type="button"
-                onClick={onOpenTrips}
-                className="font-semibold text-amber-800 underline"
-              >
-                Add Bhada
-              </button>
-            </div>
-          )}
-
-          {/* Live Hissab Calculation Card */}
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm tabular-nums">
+            {/* Excel Sheet Matching Screenshot: Amount | Item / Date | Type | Action */}
             {loadingPreview || !preview ? (
-              <div className="py-4 text-center text-xs text-slate-500">
-                Calculating unsettled trips and expenses...
+              <div className="p-8 text-center text-sm text-slate-500">
+                Loading Hissab sheet...
               </div>
             ) : (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>
-                    Unsettled in range: <strong>{preview.unsettled_trips.length} trip(s)</strong> ·{' '}
-                    <strong>{preview.unsettled_expenses.length} driver kharcha</strong>
-                  </span>
+              <form onSubmit={handleSaveHissab}>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[460px] border-collapse text-sm tabular-nums">
+                    <thead>
+                      <tr className="bg-emerald-900 text-xs font-semibold uppercase text-white">
+                        <th className="w-36 border border-emerald-800 px-3 py-2.5 text-right">
+                          Amount (₹)
+                        </th>
+                        <th className="border border-emerald-800 px-3 py-2.5 text-left">
+                          Item / Date
+                        </th>
+                        <th className="w-28 border border-emerald-800 px-3 py-2.5 text-left">
+                          Mode / Label
+                        </th>
+                        <th className="w-20 border border-emerald-800 px-2 py-2.5 text-center">
+                          Row
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {/* Previous Leftover Baki if non-zero */}
+                      {preview.previous_unpaid_baki !== 0 && (
+                        <tr className="bg-amber-50/70 font-semibold text-amber-950">
+                          <td className="border border-slate-300 px-3 py-2.5 text-right text-base">
+                            {formatINR(preview.previous_unpaid_baki)}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2.5">
+                            Previous Left (Baki)
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2.5 text-xs text-amber-800">
+                            carried
+                          </td>
+                          <td className="border border-slate-300 px-2 py-2.5 text-center text-xs text-slate-400">
+                            —
+                          </td>
+                        </tr>
+                      )}
+
+                      {/* Starting Row: Total hua */}
+                      <tr className="bg-emerald-50/80 font-bold text-slate-900">
+                        <td className="border border-slate-300 px-3 py-3 text-right text-base text-emerald-900">
+                          {formatINR(preview.total_hua)}
+                        </td>
+                        <td className="border border-slate-300 px-3 py-3">
+                          <div className="text-base">Total hua</div>
+                          <div className="text-xs font-normal text-slate-500">
+                            {preview.unsettled_trips.length} trip(s) · Bhada{' '}
+                            {formatINR(preview.bhada_total)} − Trip Tel {formatINR(preview.tel_total)}{' '}
+                            − Maal {formatINR(preview.maal_total)}
+                          </div>
+                        </td>
+                        <td className="border border-slate-300 px-3 py-3 text-xs font-medium text-emerald-800">
+                          trips
+                        </td>
+                        <td className="border border-slate-300 px-2 py-3 text-center text-xs text-slate-400">
+                          —
+                        </td>
+                      </tr>
+
+                      {/* Individual Expense / Diesel rows (like 500 diesel, 200 Diesel, 250 mistri, 150 grease) */}
+                      {preview.unsettled_expenses.map((exp) => (
+                        <tr key={`exp-${exp.id}`} className="bg-white hover:bg-slate-50">
+                          <td className="border border-slate-300 px-3 py-2 text-right font-semibold text-slate-900">
+                            {formatINR(exp.amount)}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2 text-slate-800">
+                            {exp.description || exp.category}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2 text-xs text-slate-500">
+                            {formatDateShort(exp.expense_date)}
+                          </td>
+                          <td className="border border-slate-300 px-1.5 py-1.5 text-center">
+                            <ConfirmDeleteButton
+                              onConfirm={() => handleDeleteExpenseItem(exp.id)}
+                              title="Remove expense"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+
+                      {/* Inline Quick-Add Expense Row (diesel / mistri / grease) */}
+                      <tr className="bg-orange-50/40">
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Add hissab expense amount"
+                            type="number"
+                            inputMode="decimal"
+                            min="1"
+                            step="any"
+                            placeholder="500"
+                            value={newExpAmount}
+                            onChange={(e) => setNewExpAmount(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleQuickAddExpense();
+                              }
+                            }}
+                            className="min-h-[36px] w-full rounded border border-orange-300 bg-white px-2 py-1 text-right text-base sm:text-sm focus:border-emerald-700 focus:outline-none"
+                          />
+                        </td>
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Add hissab expense item"
+                            type="text"
+                            placeholder="diesel, mistri, grease..."
+                            value={newExpLabel}
+                            onChange={(e) => setNewExpLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleQuickAddExpense();
+                              }
+                            }}
+                            className="min-h-[36px] w-full rounded border border-orange-300 bg-white px-2 py-1 text-base sm:text-sm focus:border-emerald-700 focus:outline-none"
+                          />
+                        </td>
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Add hissab expense date"
+                            type="date"
+                            value={newExpDate}
+                            onChange={(e) => setNewExpDate(e.target.value)}
+                            className="min-h-[36px] w-full rounded border border-orange-200 bg-white px-1.5 py-1 text-xs"
+                          />
+                        </td>
+                        <td className="border border-slate-300 p-1 text-center">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={handleQuickAddExpense}
+                            className="inline-flex min-h-[36px] w-full items-center justify-center gap-0.5 rounded bg-orange-600 px-2 py-1 text-xs font-bold text-white hover:bg-orange-700"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add
+                          </button>
+                        </td>
+                      </tr>
+
+                      {/* Dated UPI / Cash Payments already sent (like 8000 | 19-Nov | upi) */}
+                      {preview.unsettled_collections.map((col) => (
+                        <tr key={`col-${col.id}`} className="bg-indigo-50/30 hover:bg-indigo-50/60">
+                          <td className="border border-slate-300 px-3 py-2 text-right font-semibold text-indigo-950">
+                            {formatINR(col.amount)}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2 font-medium text-slate-900">
+                            {formatDateShort(col.collection_date)}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-2">
+                            <span
+                              className={`rounded px-2 py-0.5 text-xs font-bold lowercase ${
+                                String(col.payment_mode).toLowerCase() === 'cash'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-indigo-100 text-indigo-800'
+                              }`}
+                            >
+                              {String(col.payment_mode).toLowerCase()}
+                            </span>
+                          </td>
+                          <td className="border border-slate-300 px-1.5 py-1.5 text-center">
+                            <ConfirmDeleteButton
+                              onConfirm={() => handleDeleteCollectionItem(col.id)}
+                              title="Remove payment"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+
+                      {/* Inline Quick-Add Dated UPI / Cash Row */}
+                      <tr className="bg-indigo-50/40">
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Add dated payment amount"
+                            type="number"
+                            inputMode="decimal"
+                            min="1"
+                            step="any"
+                            placeholder="8000"
+                            value={newPayAmount}
+                            onChange={(e) => setNewPayAmount(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleQuickAddPayment();
+                              }
+                            }}
+                            className="min-h-[36px] w-full rounded border border-indigo-300 bg-white px-2 py-1 text-right text-base sm:text-sm focus:border-emerald-700 focus:outline-none"
+                          />
+                        </td>
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Add dated payment date"
+                            type="date"
+                            value={newPayDate}
+                            onChange={(e) => setNewPayDate(e.target.value)}
+                            className="min-h-[36px] w-full rounded border border-indigo-300 bg-white px-2 py-1 text-base sm:text-sm focus:border-emerald-700 focus:outline-none"
+                          />
+                        </td>
+                        <td className="border border-slate-300 p-1">
+                          <select
+                            aria-label="Add dated payment mode"
+                            value={newPayMode}
+                            onChange={(e) => setNewPayMode(e.target.value)}
+                            className="min-h-[36px] w-full rounded border border-indigo-300 bg-white px-2 py-1 text-sm font-medium"
+                          >
+                            <option value="upi">upi</option>
+                            <option value="cash">cash</option>
+                          </select>
+                        </td>
+                        <td className="border border-slate-300 p-1 text-center">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={handleQuickAddPayment}
+                            className="inline-flex min-h-[36px] w-full items-center justify-center gap-0.5 rounded bg-indigo-700 px-2 py-1 text-xs font-bold text-white hover:bg-indigo-800"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add
+                          </button>
+                        </td>
+                      </tr>
+
+                      {/* Subtotal Row: Total hua | bachat */}
+                      <tr className="bg-slate-200/80 font-bold text-slate-900">
+                        <td className="border border-slate-300 px-3 py-2.5 text-right text-base">
+                          {formatINR(totalHuaBachat)}
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2.5 text-base">
+                          Total hua
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2.5 text-sm font-bold text-emerald-800">
+                          bachat
+                        </td>
+                        <td className="border border-slate-300 px-2 py-2.5" />
+                      </tr>
+
+                      {/* Khoraki Row */}
+                      <tr className="bg-white">
+                        <td className="border border-slate-300 p-1">
+                          <input
+                            aria-label="Khoraki amount"
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            placeholder="9000"
+                            value={khoraki}
+                            onChange={(e) => setKhoraki(e.target.value)}
+                            className="min-h-[40px] w-full rounded border-2 border-emerald-600 bg-white px-2.5 py-1 text-right text-base font-bold text-slate-900 focus:outline-none sm:text-sm"
+                          />
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2.5 text-base font-bold text-slate-900">
+                          Khoraki
+                        </td>
+                        <td
+                          colSpan={2}
+                          className="border border-slate-300 px-3 py-2.5 text-xs text-slate-500"
+                        >
+                          Driver salary / khuraki
+                        </td>
+                      </tr>
+
+                      {/* Final Left Row */}
+                      <tr
+                        className={`font-bold ${
+                          leftAmount > 0.01 ? 'bg-amber-100/90 text-amber-950' : 'bg-emerald-100/80 text-emerald-950'
+                        }`}
+                      >
+                        <td className="border border-slate-300 px-3 py-3 text-right text-lg">
+                          {formatINR(leftAmount)}
+                        </td>
+                        <td className="border border-slate-300 px-3 py-3 text-base">
+                          left
+                        </td>
+                        <td colSpan={2} className="border border-slate-300 px-3 py-3 text-xs">
+                          {leftAmount > 0.01
+                            ? 'Driver still needs to give this'
+                            : 'Nothing left with driver'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
 
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Bhada Collected by Driver</span>
-                  <span className="font-semibold text-slate-900">
-                    {formatINR(preview.bhada_total)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-rose-700">
-                  <span>Less: Tel (Fuel)</span>
-                  <span>− {formatINR(preview.tel_total)}</span>
-                </div>
-                <div className="flex justify-between text-rose-700">
-                  <span>Less: Maal ka Price</span>
-                  <span>− {formatINR(preview.maal_total)}</span>
-                </div>
-                <div className="flex justify-between text-rose-700">
-                  <span>Less: Driver-Paid Kharcha</span>
-                  <span>− {formatINR(preview.kharcha_total)}</span>
-                </div>
+                {/* Optional Extra Payment Today on Hissab Day + Save Button */}
+                <div className="space-y-3 border-t border-slate-300 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                      2. Paid on Hissab Day? (Optional)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const due = Math.max(0, leftAmount);
+                          setPaidUpi(due ? String(due) : '0');
+                          setPaidCash('0');
+                        }}
+                        className="rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Paid Full by UPI
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const due = Math.max(0, leftAmount);
+                          setPaidCash(due ? String(due) : '0');
+                          setPaidUpi('0');
+                        }}
+                        className="rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                      >
+                        Paid Full by Cash
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaidCash('0');
+                          setPaidUpi('0');
+                        }}
+                        className="rounded-md bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        Keep as Left (Next Month)
+                      </button>
+                    </div>
+                  </div>
 
-                <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2">
-                  <span className="text-xs font-medium text-slate-700">
-                    Less: Driver Wage / Khuraki Deducted (₹)
-                  </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">
+                        Cash Given Today (₹)
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={paidCash}
+                        onChange={(e) => setPaidCash(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base tabular-nums sm:text-sm"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">
+                        UPI Given Today (₹)
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={paidUpi}
+                        onChange={(e) => setPaidUpi(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base tabular-nums sm:text-sm"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold tabular-nums">
+                    <span className="text-slate-700">Final Baki Left After Today:</span>
+                    <span className={finalClosingBaki > 0.01 ? 'text-amber-700' : 'text-emerald-700'}>
+                      {formatINR(finalClosingBaki)}
+                    </span>
+                  </div>
+
                   <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    placeholder="0"
-                    value={driverWage}
-                    onChange={(e) => setDriverWage(e.target.value)}
-                    className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-base font-semibold tabular-nums sm:py-1 sm:text-sm focus:border-teal-600 focus:outline-none"
+                    type="text"
+                    placeholder="Optional note (e.g. Nov hissab)"
+                    value={hissabNotes}
+                    onChange={(e) => setHissabNotes(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm"
                   />
-                </div>
 
-                <div className="flex justify-between border-t border-slate-200 pt-2 font-medium text-slate-800">
-                  <span>This Hissab Net Profit</span>
-                  <span>{formatINR(periodNet)}</span>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {saving ? 'Saving Hissab...' : 'Save This Hissab'}
+                  </button>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Plus: Previous Unpaid Baki</span>
-                  <span>+ {formatINR(preview.previous_unpaid_baki)}</span>
-                </div>
-                <div className="flex justify-between rounded-lg bg-slate-900 px-3 py-2 text-base font-bold text-white">
-                  <span>Total Due from Driver</span>
-                  <span>{formatINR(totalPayableNow)}</span>
-                </div>
+              </form>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Saved Hissab Sheets (Rendered in the Same Excel Layout) + Old Baki Payment */}
+        <div className="space-y-5 lg:col-span-5">
+          {/* Saved Hissabs */}
+          <div className="rounded-xl border border-slate-300 bg-white shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-emerald-700" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Saved Hissabs in {formatMonthLabel(monthKey)} ({hissabs.length})
+                </h3>
+              </div>
+            </div>
+
+            {hissabs.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-slate-500">
+                No Hissab saved in {formatMonthLabel(monthKey)} yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {hissabs.map((h, idx) => {
+                  const items = parseHissabItems(h);
+                  const totalHua = h.bhada_total - h.tel_total - h.maal_total;
+                  const bachatSub =
+                    h.bachat_subtotal ||
+                    h.opening_baki + totalHua - h.kharcha_total - (h.pre_paid_total || 0);
+                  const leftBeforeToday = bachatSub - h.driver_wage_deducted;
+                  const paidToday = h.paid_cash + h.paid_upi;
+
+                  return (
+                    <div key={h.id} className="p-4">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="rounded bg-emerald-800 px-2 py-0.5 text-xs font-bold text-white">
+                            Hissab #{idx + 1}
+                          </span>
+                          <span className="ml-2 text-xs font-semibold text-slate-700">
+                            {formatDateShort(h.from_date)} to {formatDateShort(h.to_date)}
+                          </span>
+                        </div>
+                        <ConfirmDeleteButton
+                          onConfirm={() => handleDeleteHissab(h.id)}
+                          label="Undo"
+                          title="Undo this Hissab"
+                        />
+                      </div>
+
+                      <table className="w-full border-collapse text-xs tabular-nums">
+                        <tbody>
+                          {h.opening_baki !== 0 && (
+                            <tr className="bg-amber-50/70">
+                              <td className="w-28 border border-slate-300 px-2 py-1 text-right font-semibold">
+                                {formatINR(h.opening_baki)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1">Prev Baki</td>
+                              <td className="w-20 border border-slate-300 px-2 py-1" />
+                            </tr>
+                          )}
+                          <tr className="bg-emerald-50/70 font-bold">
+                            <td className="w-28 border border-slate-300 px-2 py-1 text-right">
+                              {formatINR(totalHua)}
+                            </td>
+                            <td className="border border-slate-300 px-2 py-1">Total hua</td>
+                            <td className="w-20 border border-slate-300 px-2 py-1" />
+                          </tr>
+                          {items.expenses.map((item, i) => (
+                            <tr key={`se-${i}`}>
+                              <td className="border border-slate-300 px-2 py-1 text-right">
+                                {formatINR(item.amount)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1">{item.label}</td>
+                              <td className="border border-slate-300 px-2 py-1 text-slate-400" />
+                            </tr>
+                          ))}
+                          {items.collections.map((item, i) => (
+                            <tr key={`sc-${i}`}>
+                              <td className="border border-slate-300 px-2 py-1 text-right">
+                                {formatINR(item.amount)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1">
+                                {formatDateShort(item.date)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1 lowercase text-indigo-700">
+                                {item.mode}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="bg-slate-100 font-bold">
+                            <td className="border border-slate-300 px-2 py-1 text-right">
+                              {formatINR(bachatSub)}
+                            </td>
+                            <td className="border border-slate-300 px-2 py-1">Total hua</td>
+                            <td className="border border-slate-300 px-2 py-1 text-emerald-700">
+                              bachat
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-slate-300 px-2 py-1 text-right">
+                              {formatINR(h.driver_wage_deducted)}
+                            </td>
+                            <td className="border border-slate-300 px-2 py-1 font-medium">
+                              Khoraki
+                            </td>
+                            <td className="border border-slate-300 px-2 py-1" />
+                          </tr>
+                          <tr className="bg-amber-50 font-bold">
+                            <td className="border border-slate-300 px-2 py-1 text-right">
+                              {formatINR(leftBeforeToday)}
+                            </td>
+                            <td className="border border-slate-300 px-2 py-1">left</td>
+                            <td className="border border-slate-300 px-2 py-1" />
+                          </tr>
+                          {paidToday > 0 && (
+                            <tr className="bg-emerald-50">
+                              <td className="border border-slate-300 px-2 py-1 text-right font-semibold text-emerald-800">
+                                − {formatINR(paidToday)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1">
+                                Paid on {formatDateShort(h.hissab_date)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1 text-[11px] font-bold">
+                                Baki: {formatINR(h.closing_baki)}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                      {h.notes && (
+                        <div className="mt-1.5 text-xs text-slate-500">Note: {h.notes}</div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Payment Split (Cash / UPI) */}
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-                2. How Much Did Driver Give Today?
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const due = Math.max(0, totalPayableNow);
-                    setPaidUpi(due ? String(due) : '0');
-                    setPaidCash('0');
-                  }}
-                  className="rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                >
-                  Full Paid by UPI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const due = Math.max(0, totalPayableNow);
-                    setPaidCash(due ? String(due) : '0');
-                    setPaidUpi('0');
-                  }}
-                  className="rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                >
-                  Full Paid by Cash
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaidCash('0');
-                    setPaidUpi('0');
-                  }}
-                  className="rounded-md bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                >
-                  Will Pay Next Month
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-600">
-                  Cash Received (₹)
-                </span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  placeholder="0"
-                  value={paidCash}
-                  onChange={(e) => setPaidCash(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-600">
-                  UPI Received (₹)
-                </span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  placeholder="0"
-                  value={paidUpi}
-                  onChange={(e) => setPaidUpi(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-                />
-              </label>
-            </div>
-
-            <div
-              className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold tabular-nums ${
-                closingBakiAfter > 0.01
-                  ? 'border-amber-200 bg-amber-50 text-amber-900'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              }`}
-            >
-              <span>Remaining Baki Left with Driver After Hissab:</span>
-              <span className="text-sm">{formatINR(closingBakiAfter)}</span>
-            </div>
-
-            <input
-              type="text"
-              placeholder="Optional Hissab note (e.g. 10-day hissab settled via PhonePe)"
-              value={hissabNotes}
-              onChange={(e) => setHissabNotes(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-teal-600 focus:outline-none"
-            />
-
-            <button
-              type="submit"
-              disabled={savingHissab}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {savingHissab ? 'Saving Hissab...' : 'Save Hissab & Settle Period'}
-            </button>
-          </div>
-        </form>
-
-        {/* Right: Direct Baki Collection + History */}
-        <div className="space-y-5 lg:col-span-6">
-          {/* Receive Leftover / Previous Month Payment */}
+          {/* Driver Paid Old / Leftover Money (Outside Hissab) */}
           <form
-            onSubmit={handleAddCollection}
-            className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+            onSubmit={handleAddStandaloneCollection}
+            className="rounded-xl border border-slate-300 bg-white p-4 shadow-xs"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -549,11 +955,11 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   <ArrowDownLeft className="h-4 w-4" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-bold text-slate-900">
                     Driver Paid Old / Leftover Money
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Use this when the driver sends last month&apos;s leftover profit via UPI or Cash.
+                    Record Cash or UPI when the driver pays last month&apos;s leftover amount.
                   </p>
                 </div>
               </div>
@@ -564,18 +970,18 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                     setColForm((prev) => ({
                       ...prev,
                       amount: String(totals.closing_baki),
-                      note: prev.note || 'Baki settled',
+                      note: prev.note || 'Old Baki paid',
                     }))
                   }
-                  className="shrink-0 rounded-md bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                  className="shrink-0 rounded-md bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100"
                 >
                   Fill {formatINR(totals.closing_baki)}
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-              <label className="sm:col-span-3">
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
                 <input
                   type="date"
@@ -584,10 +990,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   onChange={(e) =>
                     setColForm({ ...colForm, collection_date: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-base sm:text-sm"
                 />
               </label>
-              <label className="sm:col-span-3">
+              <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Amount (₹)</span>
                 <input
                   type="number"
@@ -598,10 +1004,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   placeholder="0"
                   value={colForm.amount}
                   onChange={(e) => setColForm({ ...colForm, amount: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-base tabular-nums sm:text-sm"
                 />
               </label>
-              <label className="sm:col-span-2">
+              <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Mode</span>
                 <select
                   value={colForm.payment_mode}
@@ -613,160 +1019,64 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   <option value="Bank Transfer">Bank</option>
                 </select>
               </label>
-              <label className="sm:col-span-4">
+              <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Note</span>
-                <div className="flex gap-2">
+                <div className="flex gap-1.5">
                   <input
                     type="text"
-                    placeholder="e.g. Nov Baki cleared"
+                    placeholder="Last month left"
                     value={colForm.note}
                     onChange={(e) => setColForm({ ...colForm, note: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
                   />
                   <button
                     type="submit"
-                    disabled={savingCol}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                    disabled={saving}
+                    className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
                   >
-                    <Plus className="h-4 w-4" />
                     Save
                   </button>
                 </div>
               </label>
             </div>
-          </form>
 
-          {/* Hissabs Taken This Month */}
-          <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-teal-700" />
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Hissabs Taken This Month ({hissabs.length})
-                </h3>
-              </div>
-            </div>
-
-            {hissabs.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-slate-500">
-                No Hissab settlements recorded in {formatMonthLabel(monthKey)} yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {hissabs.map((h, idx) => (
-                  <div key={h.id} className="p-4 hover:bg-slate-50/70">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
-                            Hissab #{idx + 1}
+            {collections.length > 0 && (
+              <div className="mt-4 border-t border-slate-200 pt-3">
+                <div className="mb-2 text-xs font-bold text-slate-600">
+                  All Cash / UPI Entries in {formatMonthLabel(monthKey)} ({collections.length})
+                </div>
+                <div className="space-y-1.5">
+                  {collections.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs tabular-nums"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-800">
+                          {formatDateShort(c.collection_date)}
+                        </span>
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold lowercase text-indigo-700">
+                          {c.payment_mode}
+                        </span>
+                        {c.hissab_id ? (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            in Hissab
                           </span>
-                          <span className="text-sm font-semibold text-slate-900">
-                            {formatDateShort(h.from_date)} to {formatDateShort(h.to_date)}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            (Settled {formatDateFull(h.hissab_date)})
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
-                          <span>Bhada: {formatINR(h.bhada_total)}</span>
-                          <span>Tel+Maal: {formatINR(h.tel_total + h.maal_total)}</span>
-                          <span>Kharcha: {formatINR(h.kharcha_total)}</span>
-                          <span>Wage: {formatINR(h.driver_wage_deducted)}</span>
-                          <span>Prev Baki: {formatINR(h.opening_baki)}</span>
-                        </div>
-                        {h.notes && (
-                          <div className="mt-1 text-xs text-slate-500">{h.notes}</div>
-                        )}
+                        ) : null}
                       </div>
-
-                      <div className="flex items-center gap-3">
-                        <div className="text-right tabular-nums">
-                          <div className="text-xs text-slate-500">
-                            Recd:{' '}
-                            <span className="font-semibold text-emerald-700">
-                              {formatINR(h.paid_cash + h.paid_upi)}
-                            </span>
-                          </div>
-                          <div className="flex justify-end gap-1.5 text-[11px] text-slate-500">
-                            {h.paid_cash > 0 && <span>Cash {formatINR(h.paid_cash)}</span>}
-                            {h.paid_upi > 0 && <span>UPI {formatINR(h.paid_upi)}</span>}
-                          </div>
-                          <div
-                            className={`mt-0.5 text-xs font-bold ${
-                              h.closing_baki > 0.01 ? 'text-amber-700' : 'text-teal-700'
-                            }`}
-                          >
-                            Baki: {formatINR(h.closing_baki)}
-                          </div>
-                        </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">{formatINR(c.amount)}</span>
                         <ConfirmDeleteButton
-                          onConfirm={() => handleDeleteHissab(h.id)}
-                          title="Undo Hissab"
+                          onConfirm={() => handleDeleteCollectionItem(c.id)}
+                          title="Delete entry"
                         />
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
-          </div>
-
-          {/* Direct Collections Log */}
-          <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div className="border-b border-slate-200 px-4 py-3">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Direct Cash / UPI Collections ({collections.length})
-              </h3>
-            </div>
-            {collections.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-slate-500">
-                No direct Cash/UPI receipts logged outside Hissabs this month.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs tabular-nums">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                      <th className="px-3 py-2">Date</th>
-                      <th className="px-3 py-2">Mode</th>
-                      <th className="px-3 py-2">Note</th>
-                      <th className="px-3 py-2 text-right">Amount</th>
-                      <th className="px-3 py-2 text-right" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {collections.map((c) => (
-                      <tr key={c.id} className="hover:bg-slate-50">
-                        <td className="px-3 py-2">{formatDateFull(c.collection_date)}</td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-semibold ${
-                              String(c.payment_mode).toLowerCase() === 'cash'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-indigo-50 text-indigo-700'
-                            }`}
-                          >
-                            {c.payment_mode}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-slate-600">{c.note || '—'}</td>
-                        <td className="px-3 py-2 text-right font-semibold text-slate-900">
-                          {formatINR(c.amount)}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <ConfirmDeleteButton
-                            onConfirm={() => handleDeleteCollection(c.id)}
-                            title="Delete payment entry"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          </form>
         </div>
       </div>
     </div>

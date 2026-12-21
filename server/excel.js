@@ -297,27 +297,32 @@ export async function buildMonthlyWorkbook(summary) {
     'Hissab Date',
     'Period',
     'Prev Baki',
-    'Bhada',
-    'Tel + Maal',
-    'Kharcha',
-    'Driver Wage',
-    'Cash Recd',
-    'UPI Recd',
-    'Closing Baki',
+    'Total hua',
+    'Extra Kharcha',
+    'Dated UPI/Cash',
+    'Total hua bachat',
+    'Khoraki',
+    'Paid on Hissab',
+    'Left (Baki)',
     'Notes',
   ]);
   styleHeaderRow(hHeader, 'FF0F766E');
   for (const h of summary.hissabs || []) {
+    const totalHua = round2(toNumber(h.bhada_total, 0) - toNumber(h.tel_total, 0) - toNumber(h.maal_total, 0));
+    const bachatSub =
+      h.bachat_subtotal !== undefined && h.bachat_subtotal !== null && h.bachat_subtotal !== 0
+        ? toNumber(h.bachat_subtotal, 0)
+        : round2(totalHua + toNumber(h.opening_baki, 0) - toNumber(h.kharcha_total, 0) - toNumber(h.pre_paid_total, 0));
     const row = hissabSheet.addRow([
       h.hissab_date,
       `${h.from_date} to ${h.to_date}`,
       h.opening_baki,
-      h.bhada_total,
-      round2(toNumber(h.tel_total, 0) + toNumber(h.maal_total, 0)),
+      totalHua,
       h.kharcha_total,
+      h.pre_paid_total || 0,
+      bachatSub,
       h.driver_wage_deducted,
-      h.paid_cash,
-      h.paid_upi,
+      round2(toNumber(h.paid_cash, 0) + toNumber(h.paid_upi, 0)),
       h.closing_baki,
       h.notes || '',
     ]);

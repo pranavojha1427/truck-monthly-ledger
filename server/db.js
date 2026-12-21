@@ -93,11 +93,14 @@ CREATE TABLE IF NOT EXISTS hissabs (
   tel_total REAL NOT NULL DEFAULT 0,
   maal_total REAL NOT NULL DEFAULT 0,
   kharcha_total REAL NOT NULL DEFAULT 0,
+  pre_paid_total REAL NOT NULL DEFAULT 0,
+  bachat_subtotal REAL NOT NULL DEFAULT 0,
   driver_wage_deducted REAL NOT NULL DEFAULT 0,
   net_profit_due REAL NOT NULL DEFAULT 0,
   paid_cash REAL NOT NULL DEFAULT 0,
   paid_upi REAL NOT NULL DEFAULT 0,
   closing_baki REAL NOT NULL DEFAULT 0,
+  items_json TEXT DEFAULT '[]',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -112,6 +115,7 @@ CREATE TABLE IF NOT EXISTS driver_collections (
   collection_date TEXT NOT NULL,
   amount REAL NOT NULL DEFAULT 0,
   payment_mode TEXT NOT NULL DEFAULT 'UPI',
+  hissab_id INTEGER DEFAULT NULL,
   note TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -170,6 +174,30 @@ function applyMigrations(db) {
     'expenses',
     'hissab_id',
     'ALTER TABLE expenses ADD COLUMN hissab_id INTEGER DEFAULT NULL;',
+  );
+  ensureColumn(
+    db,
+    'driver_collections',
+    'hissab_id',
+    'ALTER TABLE driver_collections ADD COLUMN hissab_id INTEGER DEFAULT NULL;',
+  );
+  ensureColumn(
+    db,
+    'hissabs',
+    'pre_paid_total',
+    'ALTER TABLE hissabs ADD COLUMN pre_paid_total REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'hissabs',
+    'bachat_subtotal',
+    'ALTER TABLE hissabs ADD COLUMN bachat_subtotal REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'hissabs',
+    'items_json',
+    "ALTER TABLE hissabs ADD COLUMN items_json TEXT DEFAULT '[]';",
   );
 }
 

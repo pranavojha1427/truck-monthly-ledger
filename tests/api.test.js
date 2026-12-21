@@ -416,3 +416,164 @@ test('10-day Hissab, Cash/UPI split, Owner vs Driver kharcha, and next-month car
   const decAfterUndo = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-12`);
   assert.equal(decAfterUndo.data.totals.unsettled_trips_count, 2);
 });
+
+test('Itemized Hissab matching user sheet: Total hua, itemized expenses, dated UPIs, bachat, Khoraki, and left', async (t) => {
+  const srv = await startTestServer();
+  t.after(() => srv.close());
+
+  const truckRes = await apiJson(srv.baseUrl, '/api/trucks', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Truck Hissab Sheet' }),
+  });
+  assert.equal(truckRes.status, 201);
+  const truckId = truckRes.data.truck.id;
+
+  // Trips totaling Total hua = 46100 (27000 + 19100)
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({
+      truck_id: truckId,
+      trip_date: '2026-11-19',
+      trip_count: 1,
+      place: 'Mankar',
+      bhada: 30000,
+      tel_amount: 2000,
+      maal_price: 1000,
+    }),
+  });
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({
+      truck_id: truckId,
+      trip_date: '2026-11-24',
+      trip_count: 1,
+      place: 'Panagarh',
+      bhada: 22100,
+      tel_amount: 2000,
+      maal_price: 1000,
+    }),
+  });
+
+  // Individual expenses: 500 diesel, 200 Diesel, 250 mistri, 150 grease = 1100
+  const expItems = [
+    { date: '2026-11-19', amount: 500, category: 'Extra Diesel', description: 'diesel' },
+    { date: '2026-11-21', amount: 200, category: 'Extra Diesel', description: 'Diesel' },
+    { date: '2026-11-23', amount: 250, category: 'Maintenance & Repairs', description: 'mistri' },
+    { date: '2026-11-25', amount: 150, category: 'Maintenance & Repairs', description: 'grease' },
+  ];
+  for (const item of expItems) {
+    const expRes = await apiJson(srv.baseUrl, '/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify({
+        truck_id: truckId,
+        month_key: '2026-11',
+        expense_date: item.date,
+        category: item.category,
+        description: item.description,
+        amount: item.amount,
+        payment_mode: 'Cash',
+        paid_by: 'driver',
+      }),
+    });
+    assert.equal(expRes.status, 201);
+  }
+
+  // Dated UPI payments from driver: 8000 (19-Nov), 4000 (22-Nov), 5000 (27-Nov) = 17000
+  const upiItems = [
+    { date: '2026-11-19', amount: 8000 },
+    { date: '2026-11-22', amount: 4000 },
+    { date: '2026-11-27', amount: 5000 },
+  ];
+  for (const upi of upiItems) {
+    const colRes = await apiJson(srv.baseUrl, '/api/driver-collections', {
+      method: 'POST',
+      body: JSON.stringify({
+        truck_id: truckId,
+        month_key: '2026-11',
+        collection_date: upi.date,
+        amount: upi.amount,
+        payment_mode: 'UPI',
+        note: 'Dated payment',
+      }),
+    });
+    assert.equal(colRes.status, 201);
+  }
+
+  const previewRes = await apiJson(
+    srv.baseUrl,
+    `/api/hissabs/preview?truckId=${truckId}&month=2026-11&from=2026-11-18&to=2026-11-30`,
+  );
+  assert.equal(previewRes.status, 200);
+  assert.equal(previewRes.data.previous_unpaid_baki, 0);
+  assert.equal(previewRes.data.total_hua, 46100);
+  assert.equal(previewRes.data.kharcha_total, 1100);
+  assert.equal(previewRes.data.collections_total, 17000);
+  assert.equal(previewRes.data.bachat_before_khoraki, 28000);
+  assert.equal(previewRes.data.unsettled_expenses.length, 4);
+  assert.equal(previewRes.data.unsettled_collections.length, 3);
+
+  // Deduct 9000 Khoraki => 19000 left
+  const saveRes = await apiJson(srv.baseUrl, '/api/hissabs', {
+    method: 'POST',
+    body: JSON.stringify({
+      truck_id: truckId,
+      month_key: '2026-11',
+      hissab_date: '2026-11-30',
+      from_date: '2026-11-18',
+      to_date: '2026-11-30',
+      driver_wage_deducted: 9000,
+      paid_cash: 0,
+      paid_upi: 0,
+      notes: 'Nov end Hissab',
+    }),
+  });
+  assert.equal(saveRes.status, 201);
+  const hissab = saveRes.data.hissab;
+  assert.equal(hissab.pre_paid_total, 17000);
+  assert.equal(hissab.bachat_subtotal, 28000);
+  assert.equal(hissab.driver_wage_deducted, 9000);
+  assert.equal(hissab.closing_baki, 19000);
+
+  const snapshot = JSON.parse(hissab.items_json);
+  assert.equal(snapshot.expenses.length, 4);
+  assert.equal(snapshot.collections.length, 3);
+
+  // Carry-forward 19000 into Dec opening_baki
+  const decSummary = await apiJson(
+    srv.baseUrl,
+    `/api/summary?truckId=${truckId}&month=2026-12`,
+  );
+  assert.equal(decSummary.status, 200);
+  assert.equal(decSummary.data.totals.opening_baki, 19000);
+
+  // Verify Excel export Hissab & Collections sheet
+  const excelRes = await fetch(
+    `${srv.baseUrl}/api/export/xlsx?truckId=${truckId}&month=2026-11`,
+  );
+  assert.equal(excelRes.status, 200);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await excelRes.arrayBuffer()));
+  const hSheet = wb.getWorksheet('Hissab & Collections');
+  assert.ok(hSheet);
+  assert.equal(hSheet.getCell('D10').value, 46100);
+  assert.equal(hSheet.getCell('E10').value, 1100);
+  assert.equal(hSheet.getCell('F10').value, 17000);
+  assert.equal(hSheet.getCell('G10').value, 28000);
+  assert.equal(hSheet.getCell('H10').value, 9000);
+  assert.equal(hSheet.getCell('J10').value, 19000);
+
+  // Undo Hissab releases trips, expenses, and dated UPI payments back to unsettled
+  const undoRes = await apiJson(srv.baseUrl, `/api/hissabs/${hissab.id}`, {
+    method: 'DELETE',
+  });
+  assert.equal(undoRes.status, 200);
+
+  const previewAfterUndo = await apiJson(
+    srv.baseUrl,
+    `/api/hissabs/preview?truckId=${truckId}&month=2026-11&from=2026-11-18&to=2026-11-30`,
+  );
+  assert.equal(previewAfterUndo.data.bachat_before_khoraki, 28000);
+  assert.equal(previewAfterUndo.data.unsettled_collections.length, 3);
+  assert.equal(previewAfterUndo.data.unsettled_expenses.length, 4);
+  assert.equal(previewAfterUndo.data.unsettled_trips.length, 2);
+});

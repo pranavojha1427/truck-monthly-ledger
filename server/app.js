@@ -157,33 +157,7 @@ function buildHissabPreview(db, truckId, monthKey, fromDate, toDate) {
   const openingBaki = computeOpeningBakiBeforeMonth(db, truck, monthKey);
   const monthRaw = getMonthRawInputs(db, truckId, monthKey);
 
-  // Settled trips & driver-paid expenses already closed in earlier hissabs this month
-  let settledNetInMonth = 0;
-  for (const t of monthRaw.trips) {
-    if (t.hissab_id) {
-      settledNetInMonth += computeTripMetrics(t, dieselRate).bachat;
-    }
-  }
-  for (const exp of monthRaw.expenses) {
-    if (exp.hissab_id && (exp.paid_by || 'driver') === 'driver') {
-      settledNetInMonth -= toNumber(exp.amount, 0);
-    }
-  }
-  let hissabWagesAlreadyDeducted = 0;
-  let receivedInMonth = 0;
-  for (const h of monthRaw.hissabs) {
-    hissabWagesAlreadyDeducted += toNumber(h.driver_wage_deducted, 0);
-    receivedInMonth += toNumber(h.paid_cash, 0) + toNumber(h.paid_upi, 0);
-  }
-  for (const c of monthRaw.driverCollections) {
-    receivedInMonth += toNumber(c.amount, 0);
-  }
-
-  const previousUnpaidBaki = round2(
-    openingBaki + settledNetInMonth - hissabWagesAlreadyDeducted - receivedInMonth,
-  );
-
-  // Unsettled trips & driver-paid expenses inside the requested date window
+  // Unsettled trips, driver-paid expenses, and dated driver collections inside the requested date window
   const unsettledTrips = db
     .prepare(
       `SELECT * FROM trips
@@ -202,6 +176,48 @@ function buildHissabPreview(db, truckId, monthKey, fromDate, toDate) {
     )
     .all(truckId, fromDate, toDate);
 
+  const unsettledCollections = db
+    .prepare(
+      `SELECT * FROM driver_collections
+       WHERE truck_id = ? AND hissab_id IS NULL
+         AND collection_date >= ? AND collection_date <= ?
+       ORDER BY collection_date ASC, id ASC`,
+    )
+    .all(truckId, fromDate, toDate);
+
+  const excludedCollectionIds = new Set(unsettledCollections.map((c) => c.id));
+
+  // Settled trips & driver-paid expenses already closed in earlier hissabs this month
+  let settledNetInMonth = 0;
+  for (const t of monthRaw.trips) {
+    if (t.hissab_id) {
+      settledNetInMonth += computeTripMetrics(t, dieselRate).bachat;
+    }
+  }
+  for (const exp of monthRaw.expenses) {
+    if (exp.hissab_id && (exp.paid_by || 'driver') === 'driver') {
+      settledNetInMonth -= toNumber(exp.amount, 0);
+    }
+  }
+  let hissabWagesAlreadyDeducted = 0;
+  let receivedOutsideThisHissab = 0;
+  for (const h of monthRaw.hissabs) {
+    hissabWagesAlreadyDeducted += toNumber(h.driver_wage_deducted, 0);
+    receivedOutsideThisHissab += toNumber(h.paid_cash, 0) + toNumber(h.paid_upi, 0);
+  }
+  for (const c of monthRaw.driverCollections) {
+    if (!excludedCollectionIds.has(c.id)) {
+      receivedOutsideThisHissab += toNumber(c.amount, 0);
+    }
+  }
+
+  const previousUnpaidBaki = round2(
+    openingBaki +
+      settledNetInMonth -
+      hissabWagesAlreadyDeducted -
+      receivedOutsideThisHissab,
+  );
+
   let bhadaTotal = 0;
   let telTotal = 0;
   let maalTotal = 0;
@@ -218,10 +234,21 @@ function buildHissabPreview(db, truckId, monthKey, fromDate, toDate) {
     kharchaTotal += toNumber(exp.amount, 0);
   }
 
+  let collectionsTotal = 0;
+  for (const col of unsettledCollections) {
+    collectionsTotal += toNumber(col.amount, 0);
+  }
+
   bhadaTotal = round2(bhadaTotal);
   telTotal = round2(telTotal);
   maalTotal = round2(maalTotal);
   kharchaTotal = round2(kharchaTotal);
+  collectionsTotal = round2(collectionsTotal);
+
+  const totalHua = round2(bhadaTotal - telTotal - maalTotal);
+  const bachatBeforeKhoraki = round2(
+    previousUnpaidBaki + totalHua - kharchaTotal - collectionsTotal,
+  );
 
   return {
     truck,
@@ -232,12 +259,16 @@ function buildHissabPreview(db, truckId, monthKey, fromDate, toDate) {
     previous_unpaid_baki: previousUnpaidBaki,
     unsettled_trips: unsettledTrips,
     unsettled_expenses: unsettledExpenses,
+    unsettled_collections: unsettledCollections,
     pending_bhada_count: pendingBhadaCount,
     bhada_total: bhadaTotal,
     tel_total: telTotal,
     maal_total: maalTotal,
+    total_hua: totalHua,
     kharcha_total: kharchaTotal,
-    period_before_wage: round2(bhadaTotal - telTotal - maalTotal - kharchaTotal),
+    collections_total: collectionsTotal,
+    bachat_before_khoraki: bachatBeforeKhoraki,
+    period_before_wage: round2(totalHua - kharchaTotal),
   };
 }
 
@@ -503,8 +534,8 @@ export function createApp(db, options = {}) {
       }
 
       const insertHissab = db.prepare(
-        `INSERT INTO hissabs (id, truck_id, month_key, hissab_date, from_date, to_date, opening_baki, bhada_total, tel_total, maal_total, kharcha_total, driver_wage_deducted, net_profit_due, paid_cash, paid_upi, closing_baki, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO hissabs (id, truck_id, month_key, hissab_date, from_date, to_date, opening_baki, bhada_total, tel_total, maal_total, kharcha_total, pre_paid_total, bachat_subtotal, driver_wage_deducted, net_profit_due, paid_cash, paid_upi, closing_baki, items_json, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const h of payload.hissabs || []) {
         insertHissab.run(
@@ -519,19 +550,22 @@ export function createApp(db, options = {}) {
           toNumber(h.tel_total, 0),
           toNumber(h.maal_total, 0),
           toNumber(h.kharcha_total, 0),
+          toNumber(h.pre_paid_total, 0),
+          toNumber(h.bachat_subtotal, 0),
           toNumber(h.driver_wage_deducted, 0),
           toNumber(h.net_profit_due, 0),
           toNumber(h.paid_cash, 0),
           toNumber(h.paid_upi, 0),
           toNumber(h.closing_baki, 0),
+          typeof h.items_json === 'string' ? h.items_json : JSON.stringify(h.items_json || []),
           h.notes || '',
           h.created_at || new Date().toISOString(),
         );
       }
 
       const insertCol = db.prepare(
-        `INSERT INTO driver_collections (id, truck_id, month_key, collection_date, amount, payment_mode, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO driver_collections (id, truck_id, month_key, collection_date, amount, payment_mode, hissab_id, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const col of payload.driver_collections || []) {
         insertCol.run(
@@ -541,6 +575,7 @@ export function createApp(db, options = {}) {
           col.collection_date,
           toNumber(col.amount, 0),
           col.payment_mode || 'UPI',
+          col.hissab_id ?? null,
           col.note || '',
           col.created_at || new Date().toISOString(),
         );
@@ -723,13 +758,13 @@ export function createApp(db, options = {}) {
 
     const preview = buildHissabPreview(db, truckId, monthKey, fromDate, toDate);
     const netProfitDue = round2(preview.period_before_wage - driverWageDeducted);
-    const closingBaki = round2(
-      preview.previous_unpaid_baki + netProfitDue - paidCash - paidUpi,
-    );
+    const bachatSubtotal = preview.bachat_before_khoraki;
+    const closingBaki = round2(bachatSubtotal - driverWageDeducted - paidCash - paidUpi);
 
     if (
       preview.unsettled_trips.length === 0 &&
       preview.unsettled_expenses.length === 0 &&
+      preview.unsettled_collections.length === 0 &&
       paidCash === 0 &&
       paidUpi === 0 &&
       driverWageDeducted === 0
@@ -739,6 +774,20 @@ export function createApp(db, options = {}) {
       });
     }
 
+    const itemsSnapshot = {
+      expenses: preview.unsettled_expenses.map((e) => ({
+        date: e.expense_date,
+        label: e.description || e.category,
+        amount: e.amount,
+      })),
+      collections: preview.unsettled_collections.map((c) => ({
+        date: c.collection_date,
+        mode: c.payment_mode,
+        note: c.note || '',
+        amount: c.amount,
+      })),
+    };
+
     let createdHissab;
     db.exec('BEGIN');
     try {
@@ -747,8 +796,9 @@ export function createApp(db, options = {}) {
           `INSERT INTO hissabs (
              truck_id, month_key, hissab_date, from_date, to_date,
              opening_baki, bhada_total, tel_total, maal_total, kharcha_total,
-             driver_wage_deducted, net_profit_due, paid_cash, paid_upi, closing_baki, notes
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             pre_paid_total, bachat_subtotal, driver_wage_deducted, net_profit_due,
+             paid_cash, paid_upi, closing_baki, items_json, notes
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           truckId,
@@ -761,11 +811,14 @@ export function createApp(db, options = {}) {
           preview.tel_total,
           preview.maal_total,
           preview.kharcha_total,
+          preview.collections_total,
+          bachatSubtotal,
           driverWageDeducted,
           netProfitDue,
           paidCash,
           paidUpi,
           closingBaki,
+          JSON.stringify(itemsSnapshot),
           notes,
         );
 
@@ -782,6 +835,13 @@ export function createApp(db, options = {}) {
          SET hissab_id = ?
          WHERE truck_id = ? AND hissab_id IS NULL AND paid_by = 'driver'
            AND expense_date >= ? AND expense_date <= ?`,
+      ).run(hissabId, truckId, fromDate, toDate);
+
+      db.prepare(
+        `UPDATE driver_collections
+         SET hissab_id = ?
+         WHERE truck_id = ? AND hissab_id IS NULL
+           AND collection_date >= ? AND collection_date <= ?`,
       ).run(hissabId, truckId, fromDate, toDate);
 
       createdHissab = db.prepare('SELECT * FROM hissabs WHERE id = ?').get(hissabId);
@@ -805,6 +865,7 @@ export function createApp(db, options = {}) {
     try {
       db.prepare('UPDATE trips SET hissab_id = NULL WHERE hissab_id = ?').run(id);
       db.prepare('UPDATE expenses SET hissab_id = NULL WHERE hissab_id = ?').run(id);
+      db.prepare('UPDATE driver_collections SET hissab_id = NULL WHERE hissab_id = ?').run(id);
       db.prepare('DELETE FROM hissabs WHERE id = ?').run(id);
       db.exec('COMMIT');
     } catch (err) {

@@ -440,41 +440,45 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
                   <tr className="bg-slate-100">
                     <th className="border border-slate-300 px-2 py-1 text-left">Hissab Date</th>
                     <th className="border border-slate-300 px-2 py-1 text-left">Period</th>
-                    <th className="border border-slate-300 px-2 py-1 text-right">Bhada</th>
-                    <th className="border border-slate-300 px-2 py-1 text-right">Deductions</th>
-                    <th className="border border-slate-300 px-2 py-1 text-right">Cash</th>
-                    <th className="border border-slate-300 px-2 py-1 text-right">UPI</th>
-                    <th className="border border-slate-300 px-2 py-1 text-right">Closing Baki</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Total hua</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Kharcha + Paid</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Bachat</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Khoraki</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Left (Baki)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {hissabs.map((h) => (
-                    <tr key={h.id}>
-                      <td className="border border-slate-300 px-2 py-1">
-                        {formatDateShort(h.hissab_date)}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1">
-                        {formatDateShort(h.from_date)} – {formatDateShort(h.to_date)}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1 text-right">
-                        {formatINR(h.bhada_total)}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1 text-right">
-                        {formatINR(
-                          h.tel_total + h.maal_total + h.kharcha_total + h.driver_wage_deducted,
-                        )}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1 text-right">
-                        {formatINR(h.paid_cash)}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1 text-right">
-                        {formatINR(h.paid_upi)}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1 text-right font-semibold">
-                        {formatINR(h.closing_baki)}
-                      </td>
-                    </tr>
-                  ))}
+                  {hissabs.map((h) => {
+                    const totalHua = h.bhada_total - h.tel_total - h.maal_total;
+                    const bachatSub =
+                      h.bachat_subtotal ||
+                      h.opening_baki + totalHua - h.kharcha_total - (h.pre_paid_total || 0);
+                    return (
+                      <tr key={h.id}>
+                        <td className="border border-slate-300 px-2 py-1">
+                          {formatDateShort(h.hissab_date)}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1">
+                          {formatDateShort(h.from_date)} – {formatDateShort(h.to_date)}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1 text-right">
+                          {formatINR(totalHua)}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1 text-right">
+                          {formatINR(h.kharcha_total + (h.pre_paid_total || 0))}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1 text-right font-medium">
+                          {formatINR(bachatSub)}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1 text-right">
+                          {formatINR(h.driver_wage_deducted)}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1 text-right font-semibold">
+                          {formatINR(h.closing_baki)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
               </div>

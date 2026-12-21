@@ -156,31 +156,6 @@ function buildHissabPreviewData(db, truckId, monthKey, fromDate, toDate) {
   const openingBaki = computeOpeningBakiBeforeMonth(db, truck, monthKey);
   const monthRaw = getMonthRawInputs(db, truckId, monthKey);
 
-  let settledNetInMonth = 0;
-  for (const t of monthRaw.trips) {
-    if (t.hissab_id) {
-      settledNetInMonth += computeTripMetrics(t, dieselRate).bachat;
-    }
-  }
-  for (const exp of monthRaw.expenses) {
-    if (exp.hissab_id && (exp.paid_by || 'driver') === 'driver') {
-      settledNetInMonth -= toNumber(exp.amount, 0);
-    }
-  }
-  let hissabWagesAlreadyDeducted = 0;
-  let receivedInMonth = 0;
-  for (const h of monthRaw.hissabs) {
-    hissabWagesAlreadyDeducted += toNumber(h.driver_wage_deducted, 0);
-    receivedInMonth += toNumber(h.paid_cash, 0) + toNumber(h.paid_upi, 0);
-  }
-  for (const c of monthRaw.driverCollections) {
-    receivedInMonth += toNumber(c.amount, 0);
-  }
-
-  const previousUnpaidBaki = round2(
-    openingBaki + settledNetInMonth - hissabWagesAlreadyDeducted - receivedInMonth,
-  );
-
   const id = Number(truckId);
   const unsettledTrips = db.trips
     .filter(
@@ -204,6 +179,45 @@ function buildHissabPreviewData(db, truckId, monthKey, fromDate, toDate) {
     )
     .sort((a, b) => (a.expense_date === b.expense_date ? a.id - b.id : a.expense_date < b.expense_date ? -1 : 1));
 
+  const unsettledCollections = db.driver_collections
+    .filter(
+      (c) =>
+        c.truck_id === id &&
+        !c.hissab_id &&
+        c.collection_date >= fromDate &&
+        c.collection_date <= toDate,
+    )
+    .sort((a, b) => (a.collection_date === b.collection_date ? a.id - b.id : a.collection_date < b.collection_date ? -1 : 1));
+
+  const excludedCollectionIds = new Set(unsettledCollections.map((c) => c.id));
+
+  let settledNetInMonth = 0;
+  for (const t of monthRaw.trips) {
+    if (t.hissab_id) {
+      settledNetInMonth += computeTripMetrics(t, dieselRate).bachat;
+    }
+  }
+  for (const exp of monthRaw.expenses) {
+    if (exp.hissab_id && (exp.paid_by || 'driver') === 'driver') {
+      settledNetInMonth -= toNumber(exp.amount, 0);
+    }
+  }
+  let hissabWagesAlreadyDeducted = 0;
+  let receivedOutsideThisHissab = 0;
+  for (const h of monthRaw.hissabs) {
+    hissabWagesAlreadyDeducted += toNumber(h.driver_wage_deducted, 0);
+    receivedOutsideThisHissab += toNumber(h.paid_cash, 0) + toNumber(h.paid_upi, 0);
+  }
+  for (const c of monthRaw.driverCollections) {
+    if (!excludedCollectionIds.has(c.id)) {
+      receivedOutsideThisHissab += toNumber(c.amount, 0);
+    }
+  }
+
+  const previousUnpaidBaki = round2(
+    openingBaki + settledNetInMonth - hissabWagesAlreadyDeducted - receivedOutsideThisHissab,
+  );
+
   let bhadaTotal = 0;
   let telTotal = 0;
   let maalTotal = 0;
@@ -220,10 +234,21 @@ function buildHissabPreviewData(db, truckId, monthKey, fromDate, toDate) {
     kharchaTotal += toNumber(exp.amount, 0);
   }
 
+  let collectionsTotal = 0;
+  for (const col of unsettledCollections) {
+    collectionsTotal += toNumber(col.amount, 0);
+  }
+
   bhadaTotal = round2(bhadaTotal);
   telTotal = round2(telTotal);
   maalTotal = round2(maalTotal);
   kharchaTotal = round2(kharchaTotal);
+  collectionsTotal = round2(collectionsTotal);
+
+  const totalHua = round2(bhadaTotal - telTotal - maalTotal);
+  const bachatBeforeKhoraki = round2(
+    previousUnpaidBaki + totalHua - kharchaTotal - collectionsTotal,
+  );
 
   return {
     truck,
@@ -234,12 +259,16 @@ function buildHissabPreviewData(db, truckId, monthKey, fromDate, toDate) {
     previous_unpaid_baki: previousUnpaidBaki,
     unsettled_trips: unsettledTrips,
     unsettled_expenses: unsettledExpenses,
+    unsettled_collections: unsettledCollections,
     pending_bhada_count: pendingBhadaCount,
     bhada_total: bhadaTotal,
     tel_total: telTotal,
     maal_total: maalTotal,
+    total_hua: totalHua,
     kharcha_total: kharchaTotal,
-    period_before_wage: round2(bhadaTotal - telTotal - maalTotal - kharchaTotal),
+    collections_total: collectionsTotal,
+    bachat_before_khoraki: bachatBeforeKhoraki,
+    period_before_wage: round2(totalHua - kharchaTotal),
   };
 }
 
@@ -448,6 +477,7 @@ export const localStoreApi = {
     if (
       preview.unsettled_trips.length === 0 &&
       preview.unsettled_expenses.length === 0 &&
+      preview.unsettled_collections.length === 0 &&
       paidCash === 0 &&
       paidUpi === 0 &&
       driverWageDeducted === 0
@@ -458,7 +488,22 @@ export const localStoreApi = {
     }
 
     const netProfitDue = round2(preview.period_before_wage - driverWageDeducted);
-    const closingBaki = round2(preview.previous_unpaid_baki + netProfitDue - paidCash - paidUpi);
+    const bachatSubtotal = preview.bachat_before_khoraki;
+    const closingBaki = round2(bachatSubtotal - driverWageDeducted - paidCash - paidUpi);
+
+    const itemsSnapshot = {
+      expenses: preview.unsettled_expenses.map((e) => ({
+        date: e.expense_date,
+        label: e.description || e.category,
+        amount: e.amount,
+      })),
+      collections: preview.unsettled_collections.map((c) => ({
+        date: c.collection_date,
+        mode: c.payment_mode,
+        note: c.note || '',
+        amount: c.amount,
+      })),
+    };
 
     const hissab = {
       id: nextId(db, 'hissabs'),
@@ -472,11 +517,14 @@ export const localStoreApi = {
       tel_total: preview.tel_total,
       maal_total: preview.maal_total,
       kharcha_total: preview.kharcha_total,
+      pre_paid_total: preview.collections_total,
+      bachat_subtotal: bachatSubtotal,
       driver_wage_deducted: driverWageDeducted,
       net_profit_due: netProfitDue,
       paid_cash: paidCash,
       paid_upi: paidUpi,
       closing_baki: closingBaki,
+      items_json: JSON.stringify(itemsSnapshot),
       notes,
       created_at: new Date().toISOString(),
     };
@@ -498,6 +546,16 @@ export const localStoreApi = {
         e.hissab_id = hissab.id;
       }
     }
+    for (const c of db.driver_collections) {
+      if (
+        c.truck_id === truckId &&
+        !c.hissab_id &&
+        c.collection_date >= fromDate &&
+        c.collection_date <= toDate
+      ) {
+        c.hissab_id = hissab.id;
+      }
+    }
 
     saveDb(db);
     return { hissab };
@@ -515,6 +573,9 @@ export const localStoreApi = {
     }
     for (const e of db.expenses) {
       if (e.hissab_id === hid) e.hissab_id = null;
+    }
+    for (const c of db.driver_collections) {
+      if (c.hissab_id === hid) c.hissab_id = null;
     }
     saveDb(db);
     return { deleted: true };
@@ -534,6 +595,7 @@ export const localStoreApi = {
       collection_date: collectionDate,
       amount,
       payment_mode: String(payload?.payment_mode || 'UPI').trim(),
+      hissab_id: null,
       note: String(payload?.note || '').trim(),
       created_at: new Date().toISOString(),
     };

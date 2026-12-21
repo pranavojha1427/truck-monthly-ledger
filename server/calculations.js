@@ -1,6 +1,7 @@
 export const DEFAULT_DIESEL_RATE = 95;
 
 export const EXPENSE_CATEGORIES = [
+  'Extra Diesel',
   'Maintenance & Repairs',
   'Tyre & Puncture',
   'Toll / Challan / RTO',
