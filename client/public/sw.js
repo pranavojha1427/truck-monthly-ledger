@@ -1,18 +1,19 @@
-const CACHE_NAME = 'fleetledger-cache-v3';
+const CACHE_NAME = 'fleetledger-cache-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['./', './manifest.webmanifest'])).catch(() => {}),
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.add(new Request('./manifest.webmanifest', { cache: 'no-store' })))
+      .catch(() => {}),
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
-      ),
+      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
     ),
   );
   self.clients.claim();
@@ -28,29 +29,29 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-store', credentials: 'same-origin' })
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./', clone)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match('./') || caches.match(request)),
+        .catch(async () => (await caches.match('./')) || caches.match(request)),
     );
     return;
   }
 
+  // Network-first for static assets so deployed updates load right away, falling back to cache offline
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const fetchPromise = fetch(request)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fetchPromise;
-    }),
+    fetch(request)
+      .then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(request)),
   );
 });
