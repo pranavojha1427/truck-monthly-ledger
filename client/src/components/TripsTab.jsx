@@ -17,6 +17,11 @@ import {
   formatNum,
   getDefaultDateForMonth,
 } from '../utils/format';
+import {
+  getAdjacentField,
+  getArrowHorizontalDirection,
+  shouldNavigateHorizontally,
+} from '../utils/tripKeyboardNav';
 
 const BASE_FIELDS = [
   'trip_date',
@@ -104,8 +109,25 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const fileInputRef = useRef(null);
-  const newPlaceInputRef = useRef(null);
-  const skipNextBlurRef = useRef(false);
+  const newRowFieldRefs = useRef({});
+  const activeCellInputRef = useRef(null);
+  const activeCellRef = useRef(null);
+  activeCellRef.current = activeCell;
+  const keyHandledCellRef = useRef(null);
+
+  useEffect(() => {
+    if (!activeCell || !activeCellInputRef.current) return;
+    const el = activeCellInputRef.current;
+    el.focus();
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (el.type !== 'date') {
+      try {
+        el.select();
+      } catch {
+        // ignore unsupported input types
+      }
+    }
+  }, [activeCell?.id, activeCell?.field]);
 
   useEffect(() => {
     setDraft(buildInitialDraft(truck, monthKey, lastTripDate));
@@ -121,6 +143,25 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
 
   const pendingCount = totals.pending_bhada_count || 0;
   const editableFields = showExtraCols ? ALL_FIELDS : BASE_FIELDS;
+  const newRowFields = [...editableFields, '__save__'];
+
+  function focusNewRowField(fieldKey, { selectText = true, centerScroll = false } = {}) {
+    const el = newRowFieldRefs.current[fieldKey];
+    if (!el) return;
+    el.focus();
+    el.scrollIntoView({
+      behavior: centerScroll ? 'smooth' : 'auto',
+      block: centerScroll ? 'center' : 'nearest',
+      inline: 'nearest',
+    });
+    if (selectText && el.tagName?.toLowerCase() === 'input' && el.type !== 'date') {
+      try {
+        el.select();
+      } catch {
+        // ignore unsupported input types
+      }
+    }
+  }
 
   const filteredTrips = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -140,7 +181,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
     if (!truck) return;
     if (!draft.place.trim()) {
       onNotify('Please type the Place name first.', 'error');
-      newPlaceInputRef.current?.focus();
+      focusNewRowField('place', { selectText: false });
       return;
     }
 
@@ -173,7 +214,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
         'success',
       );
       await onChanged();
-      newPlaceInputRef.current?.focus();
+      focusNewRowField('place', { selectText: false });
     } catch (err) {
       onNotify(err.message, 'error');
     } finally {
@@ -181,31 +222,40 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
     }
   }
 
-  function handleNewRowKeyDown(e) {
-    if (e.key === 'Enter') {
+  function handleNewRowKeyDown(e, fieldKey) {
+    if (e.key === 'Enter' && fieldKey !== '__save__') {
       e.preventDefault();
       handleAddRow();
+      return;
+    }
+
+    const dir = getArrowHorizontalDirection(e);
+    if (dir && shouldNavigateHorizontally(e)) {
+      const nextField = getAdjacentField(newRowFields, fieldKey, dir);
+      if (nextField) {
+        e.preventDefault();
+        focusNewRowField(nextField, { selectText: true });
+      }
     }
   }
 
   function startCellEdit(trip, field) {
     const raw = getRawFieldValue(trip, field);
-    skipNextBlurRef.current = false;
     setConfirmDeleteId(null);
     setActiveCell({ id: trip.id, field, value: raw, original: raw });
   }
 
-  async function commitCell(cellToCommit = activeCell) {
+  async function commitCell(cellToCommit = activeCell, { keepActive = false } = {}) {
     if (!cellToCommit) return;
     const { id, field, value, original } = cellToCommit;
     const trip = trips.find((t) => t.id === id);
     if (!trip) {
-      setActiveCell(null);
+      if (!keepActive) setActiveCell(null);
       return;
     }
 
     if (String(value) === String(original)) {
-      setActiveCell(null);
+      if (!keepActive) setActiveCell(null);
       return;
     }
 
@@ -213,13 +263,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
     if (field === 'place') {
       if (!value.trim()) {
         onNotify('Place cannot be empty.', 'error');
-        setActiveCell(null);
+        if (!keepActive) setActiveCell(null);
         return;
       }
       payload = { place: value.trim() };
     } else if (field === 'trip_date') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        setActiveCell(null);
+        if (!keepActive) setActiveCell(null);
         return;
       }
       payload = { trip_date: value };
@@ -246,49 +296,61 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
   }
 
   async function handleCellKeyDown(e, trip, field) {
+    const cellKey = `${trip.id}:${field}`;
+
     if (e.key === 'Escape') {
       e.preventDefault();
-      skipNextBlurRef.current = true;
+      keyHandledCellRef.current = cellKey;
       setActiveCell(null);
       return;
     }
 
     if (e.key === 'Enter') {
       e.preventDefault();
-      skipNextBlurRef.current = true;
-      const snapshot = activeCell;
+      keyHandledCellRef.current = cellKey;
+      const snapshot = activeCellRef.current || activeCell;
       setActiveCell(null);
       await commitCell(snapshot);
       return;
     }
 
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      skipNextBlurRef.current = true;
-      const snapshot = activeCell;
-      const idx = editableFields.indexOf(field);
-      const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+    const isTab = e.key === 'Tab';
+    const arrowDir = !isTab ? getArrowHorizontalDirection(e) : 0;
+    const moveDir = isTab ? (e.shiftKey ? -1 : 1) : arrowDir && shouldNavigateHorizontally(e) ? arrowDir : 0;
 
-      await commitCell(snapshot);
-
-      if (nextIdx >= 0 && nextIdx < editableFields.length) {
-        const nextField = editableFields[nextIdx];
+    if (moveDir !== 0) {
+      const nextField = getAdjacentField(editableFields, field, moveDir);
+      if (nextField) {
+        e.preventDefault();
+        keyHandledCellRef.current = cellKey;
+        const snapshot = activeCellRef.current || activeCell;
         const refreshedTrip = trips.find((t) => t.id === trip.id) || trip;
         startCellEdit(refreshedTrip, nextField);
-      } else {
+        if (snapshot && String(snapshot.value) !== String(snapshot.original)) {
+          await commitCell(snapshot, { keepActive: true });
+        }
+      } else if (isTab) {
+        e.preventDefault();
+        keyHandledCellRef.current = cellKey;
+        const snapshot = activeCellRef.current || activeCell;
         setActiveCell(null);
+        await commitCell(snapshot);
       }
     }
   }
 
-  async function handleCellBlur() {
-    if (skipNextBlurRef.current) {
-      skipNextBlurRef.current = false;
+  async function handleCellBlur(id, field) {
+    const cellKey = `${id}:${field}`;
+    if (keyHandledCellRef.current === cellKey) {
+      keyHandledCellRef.current = null;
       return;
     }
-    const snapshot = activeCell;
+    const current = activeCellRef.current;
+    if (!current || current.id !== id || current.field !== field) {
+      return;
+    }
     setActiveCell(null);
-    await commitCell(snapshot);
+    await commitCell(current);
   }
 
   async function handleDelete(tripId) {
@@ -334,8 +396,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
       trip_date: dateStr,
       km: '',
     }));
-    newPlaceInputRef.current?.focus();
-    newPlaceInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    focusNewRowField('place', { selectText: true, centerScroll: true });
   }
 
   function renderEditableCell(trip, field, displayNode, options = {}) {
@@ -353,16 +414,16 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
       return (
         <td className={`border-2 border-emerald-700 bg-white p-0 ${tdClass}`}>
           <input
+            ref={activeCellInputRef}
             type={type}
             inputMode={inputMode}
             step={type === 'number' ? 'any' : undefined}
             min={type === 'number' ? (field === 'trip_count' ? '1' : '0') : undefined}
-            autoFocus
             list={list}
             placeholder={placeholder}
             value={activeCell.value}
             onChange={(e) => setActiveCell({ ...activeCell, value: e.target.value })}
-            onBlur={handleCellBlur}
+            onBlur={() => handleCellBlur(trip.id, field)}
             onKeyDown={(e) => handleCellKeyDown(e, trip, field)}
             className={`h-full min-h-[42px] w-full bg-white px-2.5 py-1.5 text-base font-medium text-slate-900 focus:outline-none sm:text-sm ${
               align === 'right'
@@ -449,7 +510,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             </div>
 
             <span className="hidden text-xs text-slate-500 xl:inline">
-              Tap any box to type or change numbers · Type new trips in the green row below
+              Tap any box to type · Use ← → arrow keys to move left/right
             </span>
           </div>
 
@@ -743,41 +804,52 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.trip_date = el;
+                    }}
                     aria-label="New row date"
                     type="date"
                     value={draft.trip_date}
                     onChange={(e) => setDraft({ ...draft, trip_date: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'trip_date')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-base text-slate-900 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.trip_count = el;
+                    }}
                     aria-label="New row trip count"
                     type="number"
                     inputMode="numeric"
                     min="1"
                     value={draft.trip_count}
                     onChange={(e) => setDraft({ ...draft, trip_count: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'trip_count')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-1.5 py-1 text-center text-base tabular-nums text-slate-900 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
-                    ref={newPlaceInputRef}
+                    ref={(el) => {
+                      newRowFieldRefs.current.place = el;
+                    }}
                     aria-label="New row place"
                     type="text"
                     list="known-places-list"
                     placeholder="Type Place..."
                     value={draft.place}
                     onChange={(e) => setDraft({ ...draft, place: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'place')}
                     className="min-h-[38px] w-full rounded border border-emerald-400 bg-white px-2.5 py-1 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.bhada = el;
+                    }}
                     aria-label="New row bhada"
                     type="number"
                     inputMode="decimal"
@@ -786,12 +858,15 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                     placeholder="Add later"
                     value={draft.bhada}
                     onChange={(e) => setDraft({ ...draft, bhada: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'bhada')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.tel_amount = el;
+                    }}
                     aria-label="New row tel rupees"
                     type="number"
                     inputMode="decimal"
@@ -800,13 +875,16 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                     placeholder="0"
                     value={draft.tel_amount}
                     onChange={(e) => setDraft({ ...draft, tel_amount: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'tel_amount')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 {showExtraCols && (
                   <td className="border border-slate-300 p-1">
                     <input
+                      ref={(el) => {
+                        newRowFieldRefs.current.tel_liters = el;
+                      }}
                       aria-label="New row tel liters"
                       type="number"
                       inputMode="decimal"
@@ -815,13 +893,16 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                       placeholder="Opt."
                       value={draft.tel_liters}
                       onChange={(e) => setDraft({ ...draft, tel_liters: e.target.value })}
-                      onKeyDown={handleNewRowKeyDown}
+                      onKeyDown={(e) => handleNewRowKeyDown(e, 'tel_liters')}
                       className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                     />
                   </td>
                 )}
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.km = el;
+                    }}
                     aria-label="New row km"
                     type="number"
                     inputMode="decimal"
@@ -830,7 +911,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                     placeholder="0"
                     value={draft.km}
                     onChange={(e) => setDraft({ ...draft, km: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'km')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
@@ -848,6 +929,9 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                 </td>
                 <td className="border border-slate-300 p-1">
                   <input
+                    ref={(el) => {
+                      newRowFieldRefs.current.maal_price = el;
+                    }}
                     aria-label="New row maal price"
                     type="number"
                     inputMode="decimal"
@@ -856,29 +940,36 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
                     placeholder="0"
                     value={draft.maal_price}
                     onChange={(e) => setDraft({ ...draft, maal_price: e.target.value })}
-                    onKeyDown={handleNewRowKeyDown}
+                    onKeyDown={(e) => handleNewRowKeyDown(e, 'maal_price')}
                     className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-right text-base tabular-nums text-slate-900 focus:border-emerald-700 focus:outline-none sm:text-sm"
                   />
                 </td>
                 {showExtraCols && (
                   <td className="border border-slate-300 p-1">
                     <input
+                      ref={(el) => {
+                        newRowFieldRefs.current.notes = el;
+                      }}
                       aria-label="New row notes"
                       type="text"
                       placeholder="Note..."
                       value={draft.notes}
                       onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                      onKeyDown={handleNewRowKeyDown}
+                      onKeyDown={(e) => handleNewRowKeyDown(e, 'notes')}
                       className="min-h-[38px] w-full rounded border border-emerald-300 bg-white px-2 py-1 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none sm:text-sm"
                     />
                   </td>
                 )}
                 <td className="border border-slate-300 p-1 text-center">
                   <button
+                    ref={(el) => {
+                      newRowFieldRefs.current.__save__ = el;
+                    }}
                     type="button"
                     disabled={saving}
                     onClick={handleAddRow}
-                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-800 disabled:opacity-50"
+                    onKeyDown={(e) => handleNewRowKeyDown(e, '__save__')}
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-800 disabled:opacity-50 focus:ring-2 focus:ring-emerald-700 focus:ring-offset-1 focus:outline-none"
                   >
                     <Plus className="h-4 w-4" />
                     Save
