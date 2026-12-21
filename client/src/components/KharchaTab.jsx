@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, Wallet, X } from 'lucide-react';
+import { Check, Pencil, Plus, Wallet, X } from 'lucide-react';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { api } from '../api/client';
 import {
   formatDateFull,
@@ -341,14 +342,13 @@ export function KharchaTab({
                         <div className="text-base font-bold text-slate-900 tabular-nums">
                           {formatINR(exp.amount)}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(exp.id)}
-                          className="mt-1 inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-xs text-rose-700"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          Delete
-                        </button>
+                        <div className="mt-1">
+                          <ConfirmDeleteButton
+                            onConfirm={() => handleDelete(exp.id)}
+                            label="Delete"
+                            title="Delete expense"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -536,14 +536,10 @@ export function KharchaTab({
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(exp.id)}
-                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              title="Delete"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <ConfirmDeleteButton
+                              onConfirm={() => handleDelete(exp.id)}
+                              title="Delete expense"
+                            />
                           </div>
                         </td>
                       </tr>

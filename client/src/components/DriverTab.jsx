@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Save, Trash2, UserCheck } from 'lucide-react';
+import { Plus, Save, UserCheck } from 'lucide-react';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { api } from '../api/client';
 import {
   formatDateFull,
@@ -384,14 +385,10 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
                       {formatINR(p.amount)}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePayment(p.id)}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      <ConfirmDeleteButton
+                        onConfirm={() => handleDeletePayment(p.id)}
                         title="Delete payment"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))

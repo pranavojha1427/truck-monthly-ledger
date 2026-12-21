@@ -30,29 +30,29 @@ function shiftMonth(monthKey, delta) {
 
 const TAB_TITLES = {
   trips: {
-    title: 'Trip Ledger',
+    title: 'Daily Trips Sheet',
     shortLabel: 'Trips',
-    subtitle: 'Log daily trips, fill pending Bhada later, and track mileage & Bachat',
+    subtitle: 'Enter daily trips just like Excel. Tap Bhada anytime later to fill it in.',
   },
   hissab: {
-    title: 'Hissab & Settlements',
+    title: '10-Day Driver Hissab',
     shortLabel: 'Hissab',
-    subtitle: 'Settle 10-day trips with driver, collect Cash/UPI, and carry forward Baki',
+    subtitle: 'Deduct Tel, Maal, Kharcha & Salary, then record Cash or UPI received from driver.',
   },
   driver: {
-    title: 'Driver Wages',
-    shortLabel: 'Driver',
-    subtitle: 'Manage fixed monthly salary, per-trip bata, advances, and Hissab deductions',
+    title: 'Driver Salary',
+    shortLabel: 'Salary',
+    subtitle: 'Set driver monthly salary, per-trip bata, and money already given to driver.',
   },
   kharcha: {
     title: 'Monthly Kharcha',
     shortLabel: 'Kharcha',
-    subtitle: 'Track repairs, tyres, toll, permits, and separate Driver vs Owner payments',
+    subtitle: 'Write truck expenses like repairs, tyre, toll, insurance, or EMI.',
   },
   reports: {
-    title: 'Reports & Saved Archive',
+    title: 'Monthly Reports',
     shortLabel: 'Reports',
-    subtitle: 'View every month’s saved report, lock snapshots, print PDF, or export Excel',
+    subtitle: 'Print PDF, download Excel, or open saved reports from any month.',
   },
 };
 
@@ -159,7 +159,7 @@ export default function App() {
   const navItems = [
     {
       id: 'trips',
-      label: 'Trip Ledger',
+      label: 'Daily Trips Sheet',
       shortLabel: 'Trips',
       icon: ListChecks,
       mobileDot: totals?.pending_bhada_count > 0 ? totals.pending_bhada_count : null,
@@ -176,7 +176,7 @@ export default function App() {
     },
     {
       id: 'hissab',
-      label: 'Hissab & Settlements',
+      label: '10-Day Hissab',
       shortLabel: 'Hissab',
       icon: HandCoins,
       mobileDot: totals && totals.closing_baki > 0.01 ? '•' : null,
@@ -188,8 +188,8 @@ export default function App() {
     },
     {
       id: 'driver',
-      label: 'Driver Wages',
-      shortLabel: 'Driver',
+      label: 'Driver Salary',
+      shortLabel: 'Salary',
       icon: UserCheck,
       mobileDot: null,
       badge: totals && totals.driver_wages > 0 ? formatINR(totals.driver_wages) : null,
@@ -206,7 +206,7 @@ export default function App() {
     },
     {
       id: 'reports',
-      label: 'Reports & Archive',
+      label: 'Monthly Reports',
       shortLabel: 'Reports',
       icon: FileText,
       mobileDot: null,
@@ -230,11 +230,11 @@ export default function App() {
                   <Truck className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold tracking-tight text-white">
-                    FleetLedger
+                  <div className="text-base font-bold tracking-tight text-white">
+                    My Truck Khata
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    {IS_STATIC_MODE ? 'Browser Storage · GitHub Pages' : 'Local SQLite · Hissab & P&L'}
+                    {IS_STATIC_MODE ? 'Saved on This Device' : 'Saved on This Computer'}
                   </div>
                 </div>
               </div>

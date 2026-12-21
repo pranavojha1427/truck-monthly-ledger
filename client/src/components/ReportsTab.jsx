@@ -8,8 +8,8 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
-  Trash2,
 } from 'lucide-react';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { api } from '../api/client';
 import {
   formatDateShort,
@@ -897,7 +897,7 @@ export function ReportsTab({ summary, monthKey, onSelectMonth, onNotify }) {
             }`}
           >
             <FileText className="h-4 w-4" />
-            Monthly Report ({formatMonthLabel(monthKey)})
+            This Month ({formatMonthLabel(monthKey)})
           </button>
           <button
             type="button"
@@ -909,7 +909,7 @@ export function ReportsTab({ summary, monthKey, onSelectMonth, onNotify }) {
             }`}
           >
             <CalendarRange className="h-4 w-4" />
-            Multi-Month Summary
+            Compare Months
           </button>
           <button
             type="button"
@@ -921,7 +921,7 @@ export function ReportsTab({ summary, monthKey, onSelectMonth, onNotify }) {
             }`}
           >
             <Archive className="h-4 w-4" />
-            Saved Reports ({monthlyHistory.length + savedReports.length})
+            All Saved Months ({monthlyHistory.length + savedReports.length})
           </button>
         </div>
 
@@ -939,8 +939,8 @@ export function ReportsTab({ summary, monthKey, onSelectMonth, onNotify }) {
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-teal-700 bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-800 transition hover:bg-teal-100"
             >
-              <BookmarkPlus className="h-4 w-4" />
-              Save Snapshot
+                              <BookmarkPlus className="h-4 w-4" />
+              Save a Copy
             </button>
             {mode === 'monthly' && (
               <>
@@ -1241,14 +1241,10 @@ export function ReportsTab({ summary, monthKey, onSelectMonth, onNotify }) {
                                 Excel
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteSnapshot(rep.id)}
-                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              title="Delete snapshot"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <ConfirmDeleteButton
+                              onConfirm={() => handleDeleteSnapshot(rep.id)}
+                              title="Delete saved copy"
+                            />
                           </div>
                         </td>
                       </tr>

@@ -6,8 +6,8 @@ import {
   CheckCircle2,
   HandCoins,
   Plus,
-  Trash2,
 } from 'lucide-react';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { api } from '../api/client';
 import {
   formatDateFull,
@@ -286,10 +286,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
               </span>
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Take Driver Hissab (Settlement)
+                  1. Choose Dates &amp; Take Driver Hissab
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Deduct Tel, Maal, Kharcha &amp; Wages from Bhada collected, then record Cash/UPI.
+                  Fuel, Maal, Kharcha &amp; Salary are subtracted from Bhada automatically.
                 </p>
               </div>
             </div>
@@ -433,8 +433,8 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
           {/* Payment Split (Cash / UPI) */}
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Profit Received from Driver Today
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                2. How Much Did Driver Give Today?
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -444,9 +444,9 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                     setPaidUpi(due ? String(due) : '0');
                     setPaidCash('0');
                   }}
-                  className="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  className="rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                 >
-                  Full in UPI
+                  Full Paid by UPI
                 </button>
                 <button
                   type="button"
@@ -455,9 +455,9 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                     setPaidCash(due ? String(due) : '0');
                     setPaidUpi('0');
                   }}
-                  className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                  className="rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
                 >
-                  Full in Cash
+                  Full Paid by Cash
                 </button>
                 <button
                   type="button"
@@ -465,9 +465,9 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                     setPaidCash('0');
                     setPaidUpi('0');
                   }}
-                  className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                  className="rounded-md bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                 >
-                  Leave for Next Time
+                  Will Pay Next Month
                 </button>
               </div>
             </div>
@@ -550,11 +550,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                 </span>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
-                    Receive Leftover Profit / Previous Baki
+                    Driver Paid Old / Leftover Money
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Use this when the driver pays leftover last-month profit or sends money via
-                    UPI/Cash between Hissabs.
+                    Use this when the driver sends last month&apos;s leftover profit via UPI or Cash.
                   </p>
                 </div>
               </div>
@@ -701,14 +700,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                             Baki: {formatINR(h.closing_baki)}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteHissab(h.id)}
-                          className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Undo Hissab (unlocks trips and expenses)"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <ConfirmDeleteButton
+                          onConfirm={() => handleDeleteHissab(h.id)}
+                          title="Undo Hissab"
+                        />
                       </div>
                     </div>
                   </div>
@@ -760,13 +755,10 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                           {formatINR(c.amount)}
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCollection(c.id)}
-                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <ConfirmDeleteButton
+                            onConfirm={() => handleDeleteCollection(c.id)}
+                            title="Delete payment entry"
+                          />
                         </td>
                       </tr>
                     ))}
