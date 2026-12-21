@@ -197,13 +197,14 @@ export function KharchaTab({
             <span className="mb-1 block text-xs font-medium text-slate-600">Amount</span>
             <input
               type="number"
+              inputMode="decimal"
               min="1"
               step="any"
               required
               placeholder="0"
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums"
+              className="w-full rounded-lg border border-slate-300 px-2 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm"
             />
           </label>
 
@@ -297,7 +298,66 @@ export function KharchaTab({
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Expense Cards (< md) */}
+          <div className="divide-y divide-slate-100 md:hidden">
+            {filteredExpenses.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-slate-500">
+                No kharcha entries for this filter.
+              </div>
+            ) : (
+              filteredExpenses.map((exp) => {
+                const isOwnerPaid = (exp.paid_by || 'driver') === 'owner';
+                return (
+                  <div key={exp.id} className="space-y-2 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-800">
+                            {exp.category}
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                              isOwnerPaid
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {isOwnerPaid ? 'Owner' : 'Driver'}
+                          </span>
+                          {exp.hissab_id ? (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              Settled
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-1 text-sm font-medium text-slate-900">
+                          {exp.description || '—'}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {formatDateFull(exp.expense_date)} · {exp.payment_mode}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-base font-bold text-slate-900 tabular-nums">
+                          {formatINR(exp.amount)}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(exp.id)}
+                          className="mt-1 inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-xs text-rose-700"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">

@@ -168,7 +168,8 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
         <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-700">
           Daily Trip Ledger ({trips.length} entries)
         </h3>
-        <table className="w-full border-collapse border border-slate-300 text-xs tabular-nums">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[680px] border-collapse border border-slate-300 text-xs tabular-nums">
           <thead>
             <tr className="bg-slate-100 text-slate-700">
               <th className="border border-slate-300 px-2 py-1.5 text-left">Date</th>
@@ -265,6 +266,7 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
             </tfoot>
           )}
         </table>
+        </div>
       </div>
 
       {/* Driver Wages & Kharcha Detail Tables */}
@@ -432,7 +434,8 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
             </div>
 
             {hissabs.length > 0 && (
-              <table className="mt-2 w-full border-collapse border border-slate-300 text-xs tabular-nums">
+              <div className="mt-2 overflow-x-auto">
+              <table className="w-full min-w-[560px] border-collapse border border-slate-300 text-xs tabular-nums">
                 <thead>
                   <tr className="bg-slate-100">
                     <th className="border border-slate-300 px-2 py-1 text-left">Hissab Date</th>
@@ -474,6 +477,7 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
 
             {driverCollections.length > 0 && (

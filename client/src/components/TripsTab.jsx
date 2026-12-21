@@ -303,7 +303,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
               required
               value={draft.trip_date}
               onChange={(e) => setDraft({ ...draft, trip_date: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -311,10 +311,11 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             <span className="mb-1 block text-xs font-medium text-slate-600">Trip</span>
             <input
               type="number"
+              inputMode="numeric"
               min="1"
               value={draft.trip_count}
               onChange={(e) => setDraft({ ...draft, trip_count: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -327,7 +328,7 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
               placeholder="e.g. Mankar, Panagarh"
               value={draft.place}
               onChange={(e) => setDraft({ ...draft, place: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
             <datalist id="known-places-list">
               {knownPlaces.map((p) => (
@@ -342,12 +343,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             </span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="Add later"
               value={draft.bhada}
               onChange={(e) => setDraft({ ...draft, bhada: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -355,12 +357,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             <span className="mb-1 block text-xs font-medium text-slate-600">Tel (₹)</span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="0"
               value={draft.tel_amount}
               onChange={(e) => setDraft({ ...draft, tel_amount: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -368,12 +371,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             <span className="mb-1 block text-xs font-medium text-slate-600">Tel (Liters)</span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="Opt."
               value={draft.tel_liters}
               onChange={(e) => setDraft({ ...draft, tel_liters: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -381,12 +385,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             <span className="mb-1 block text-xs font-medium text-slate-600">KM</span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="0"
               value={draft.km}
               onChange={(e) => setDraft({ ...draft, km: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -394,12 +399,13 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             <span className="mb-1 block text-xs font-medium text-slate-600">Maal ka price</span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="0"
               value={draft.maal_price}
               onChange={(e) => setDraft({ ...draft, maal_price: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
         </div>
@@ -410,12 +416,12 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
             placeholder="Optional notes (e.g. party name, material, remarks)"
             value={draft.notes}
             onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-            className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-teal-600 focus:outline-none"
+            className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
           />
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50 sm:w-auto sm:py-2"
           >
             <Plus className="h-4 w-4" />
             Add Trip
@@ -491,7 +497,277 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Trip Cards (< md) */}
+        <div className="divide-y divide-slate-100 md:hidden">
+          {filteredTrips.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-slate-500">
+              {trips.length === 0
+                ? 'No trips logged for this month yet. Add a trip above or import your Excel/CSV sheet.'
+                : 'No trips match your filter.'}
+            </div>
+          ) : (
+            filteredTrips.map((trip) => {
+              const isEditing = editingId === trip.id;
+              const isQuickBhada = quickBhadaId === trip.id;
+
+              if (isEditing && editDraft) {
+                return (
+                  <div key={trip.id} className="space-y-3 bg-amber-50/60 p-4">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Date</span>
+                        <input
+                          type="date"
+                          value={editDraft.trip_date}
+                          onChange={(e) => setEditDraft({ ...editDraft, trip_date: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Trip</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          value={editDraft.trip_count}
+                          onChange={(e) => setEditDraft({ ...editDraft, trip_count: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
+                        />
+                      </label>
+                      <label className="col-span-2 block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Place</span>
+                        <input
+                          type="text"
+                          value={editDraft.place}
+                          onChange={(e) => setEditDraft({ ...editDraft, place: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Bhada (₹)</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={editDraft.bhada}
+                          onChange={(e) => setEditDraft({ ...editDraft, bhada: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Maal Price</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={editDraft.maal_price}
+                          onChange={(e) => setEditDraft({ ...editDraft, maal_price: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Tel (₹)</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={editDraft.tel_amount}
+                          onChange={(e) => setEditDraft({ ...editDraft, tel_amount: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">KM</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={editDraft.km}
+                          onChange={(e) => setEditDraft({ ...editDraft, km: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => saveEdit(trip.id)}
+                        disabled={saving}
+                        className="flex-1 rounded-lg bg-teal-700 py-2 text-sm font-semibold text-white"
+                      >
+                        Save Changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(null);
+                          setEditDraft(null);
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={trip.id} className="space-y-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
+                          {formatDateShort(trip.trip_date)}
+                        </span>
+                        <span className="text-xs text-slate-500">Trip {trip.trip_count}</span>
+                        {trip.hissab_id ? (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            Settled
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 text-base font-bold text-slate-900">{trip.place}</div>
+                      {trip.notes && <div className="text-xs text-slate-500">{trip.notes}</div>}
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="text-[11px] font-medium text-slate-500">Bachat</div>
+                      <div
+                        className={`text-base font-bold ${
+                          trip.bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {formatINR(trip.bachat)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs tabular-nums">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Bhada</div>
+                      {isQuickBhada ? (
+                        <div className="mt-1 flex items-center gap-1">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            autoFocus
+                            placeholder="₹"
+                            value={quickBhadaValue}
+                            onChange={(e) => setQuickBhadaValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                saveQuickBhada(trip);
+                              }
+                            }}
+                            className="w-24 rounded border border-teal-600 bg-white px-2 py-1 text-base font-semibold"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => saveQuickBhada(trip)}
+                            className="rounded bg-teal-700 p-1.5 text-white"
+                          >
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQuickBhadaId(null)}
+                            className="rounded border border-slate-300 bg-white p-1.5 text-slate-600"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : trip.bhada_pending ? (
+                        <button
+                          type="button"
+                          onClick={() => startQuickBhada(trip)}
+                          className="mt-0.5 inline-flex items-center rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800"
+                        >
+                          + Add Bhada
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startQuickBhada(trip)}
+                          className="mt-0.5 text-sm font-semibold text-slate-900 underline decoration-slate-300"
+                        >
+                          {formatINR(trip.bhada)}
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] text-slate-500">Tel (Fuel)</div>
+                      <div className="mt-0.5 text-sm font-medium text-slate-900">
+                        {trip.effective_tel_amount > 0
+                          ? `${formatINR(trip.effective_tel_amount)} (${formatNum(trip.effective_tel_liters)} L)`
+                          : '—'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] text-slate-500">KM &amp; Mileage</div>
+                      <div className="mt-0.5 font-medium text-slate-800">
+                        {trip.km > 0 ? `${formatNum(trip.km)} km` : '—'}
+                        {trip.mileage !== null ? ` · ${formatNum(trip.mileage)} km/L` : ''}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] text-slate-500">Maal ka price</div>
+                      <div className="mt-0.5 font-medium text-slate-800">
+                        {formatINR(trip.maal_price)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => prefillSameDate(trip.trip_date)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                    >
+                      <CopyPlus className="h-3.5 w-3.5" />
+                      Same Date
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(trip)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(trip.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          {trips.length > 0 && (
+            <div className="bg-slate-50 p-4 text-xs font-semibold tabular-nums">
+              <div className="flex justify-between text-slate-700">
+                <span>Monthly Totals ({totals.total_trips} trips · {formatNum(totals.total_km)} km)</span>
+                <span className={totals.trip_bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                  Bachat: {formatINR(totals.trip_bachat)}
+                </span>
+              </div>
+              <div className="mt-1 flex justify-between text-slate-500 font-normal">
+                <span>Bhada {formatINR(totals.total_bhada)}</span>
+                <span>Tel {formatINR(totals.total_tel_amount)}</span>
+                <span>Maal {formatINR(totals.total_maal_price)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Spreadsheet Table (md+) */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">

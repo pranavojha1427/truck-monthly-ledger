@@ -19,10 +19,10 @@ export function SummaryCards({ summary, onOpenHissab }) {
   return (
     <div className="space-y-3 no-print">
       {/* 5 Executive KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 xl:grid-cols-5">
         {/* Net Truck Profit */}
         <div
-          className={`rounded-xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
+          className={`col-span-2 rounded-xl border bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:col-span-1 sm:p-4 ${
             isProfit ? 'border-emerald-200/90' : 'border-rose-200/90'
           }`}
         >

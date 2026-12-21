@@ -160,6 +160,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
             </span>
             <input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="e.g. 12000"
@@ -167,7 +168,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
               onChange={(e) =>
                 setConfigForm({ ...configForm, base_salary: e.target.value })
               }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
             />
           </label>
 
@@ -178,6 +179,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
               </span>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="any"
                 placeholder="0"
@@ -185,7 +187,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
                 onChange={(e) =>
                   setConfigForm({ ...configForm, per_trip_bata: e.target.value })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
               />
             </label>
 
@@ -195,6 +197,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
               </span>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 max="100"
                 step="any"
@@ -203,7 +206,7 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
                 onChange={(e) =>
                   setConfigForm({ ...configForm, commission_pct: e.target.value })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
               />
             </label>
           </div>
@@ -301,13 +304,14 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
             <span className="mb-1 block text-xs font-medium text-slate-600">Amount (₹)</span>
             <input
               type="number"
+              inputMode="decimal"
               min="1"
               step="any"
               required
               placeholder="e.g. 2000"
               value={paymentForm.amount}
               onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm tabular-nums"
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm"
             />
           </label>
           <label className="sm:col-span-2">
