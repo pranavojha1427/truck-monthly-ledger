@@ -534,13 +534,6 @@ export default function App() {
             </div>
           ) : (
             <>
-              {activeTab !== 'reports' && (
-                <SummaryCards
-                  summary={summary}
-                  onOpenHissab={() => setActiveTab('hissab')}
-                />
-              )}
-
               {activeTab === 'trips' && (
                 <TripsTab
                   summary={summary}
@@ -587,6 +580,13 @@ export default function App() {
                   monthKey={monthKey}
                   onSelectMonth={(m) => setMonthKey(m)}
                   onNotify={notify}
+                />
+              )}
+
+              {activeTab !== 'reports' && (
+                <SummaryCards
+                  summary={summary}
+                  onOpenHissab={() => setActiveTab('hissab')}
                 />
               )}
             </>

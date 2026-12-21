@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Check,
   CopyPlus,
-  Pencil,
+  FileSpreadsheet,
   Plus,
   Search,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import {
@@ -18,6 +16,18 @@ import {
   formatNum,
   getDefaultDateForMonth,
 } from '../utils/format';
+
+const EDITABLE_FIELDS = [
+  'trip_date',
+  'trip_count',
+  'place',
+  'bhada',
+  'tel_amount',
+  'tel_liters',
+  'km',
+  'maal_price',
+  'notes',
+];
 
 function buildInitialDraft(truck, monthKey, lastDate) {
   return {
@@ -41,13 +51,23 @@ function previewDraftMetrics(draft, dieselRate) {
   const maal = Number(draft.maal_price) || 0;
   const rate = Number(dieselRate) || 0;
 
-  const telAmt = rawTelAmt > 0 ? rawTelAmt : rawTelLiters > 0 && rate > 0 ? rawTelLiters * rate : 0;
+  const telAmt =
+    rawTelAmt > 0 ? rawTelAmt : rawTelLiters > 0 && rate > 0 ? rawTelLiters * rate : 0;
   const telLiters =
     rawTelLiters > 0 ? rawTelLiters : rawTelAmt > 0 && rate > 0 ? rawTelAmt / rate : 0;
   const mileage = km > 0 && telLiters > 0 ? km / telLiters : null;
   const bachat = bhada - telAmt - maal;
 
   return { telAmt, telLiters, mileage, bachat };
+}
+
+function getRawFieldValue(trip, field) {
+  const val = trip[field];
+  if (val === null || val === undefined) return '';
+  if ((field === 'bhada' || field === 'tel_amount' || field === 'tel_liters' || field === 'km') && Number(val) === 0) {
+    return '';
+  }
+  return String(val);
 }
 
 export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
@@ -62,19 +82,15 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
   const [onlyPendingBhada, setOnlyPendingBhada] = useState(false);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [editDraft, setEditDraft] = useState(null);
-  const [quickBhadaId, setQuickBhadaId] = useState(null);
-  const [quickBhadaValue, setQuickBhadaValue] = useState('');
+  const [activeCell, setActiveCell] = useState(null); // { id, field, value, original }
 
   const fileInputRef = useRef(null);
-  const placeInputRef = useRef(null);
+  const newPlaceInputRef = useRef(null);
+  const skipNextBlurRef = useRef(false);
 
   useEffect(() => {
     setDraft(buildInitialDraft(truck, monthKey, lastTripDate));
-    setEditingId(null);
-    setEditDraft(null);
-    setQuickBhadaId(null);
+    setActiveCell(null);
     setOnlyPendingBhada(false);
   }, [truck?.id, monthKey]);
 
@@ -98,12 +114,12 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
     });
   }, [trips, search, onlyPendingBhada]);
 
-  async function handleAddTrip(e) {
-    e.preventDefault();
+  async function handleAddRow(e) {
+    if (e) e.preventDefault();
     if (!truck) return;
     if (!draft.place.trim()) {
-      onNotify('Please enter a Place / destination.', 'error');
-      placeInputRef.current?.focus();
+      onNotify('Enter a Place in the new row first.', 'error');
+      newPlaceInputRef.current?.focus();
       return;
     }
 
@@ -131,12 +147,12 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
       }));
       onNotify(
         isBhadaEmpty
-          ? 'Trip saved (marked Pending Bhada so you can add it later).'
-          : 'Trip added to ledger.',
+          ? 'Row added (Bhada marked Pending so you can fill it later).'
+          : 'Trip row added.',
         'success',
       );
       await onChanged();
-      placeInputRef.current?.focus();
+      newPlaceInputRef.current?.focus();
     } catch (err) {
       onNotify(err.message, 'error');
     } finally {
@@ -144,83 +160,120 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
     }
   }
 
-  function startQuickBhada(trip) {
-    setEditingId(null);
-    setQuickBhadaId(trip.id);
-    setQuickBhadaValue(trip.bhada > 0 ? String(trip.bhada) : '');
-  }
-
-  async function saveQuickBhada(trip) {
-    const val = Number(quickBhadaValue) || 0;
-    setSaving(true);
-    try {
-      await api.updateTrip(trip.id, {
-        bhada: val,
-        bhada_pending: val > 0 ? 0 : 1,
-      });
-      setQuickBhadaId(null);
-      setQuickBhadaValue('');
-      onNotify(`Updated Bhada for ${trip.place} (${formatDateShort(trip.trip_date)}).`, 'success');
-      await onChanged();
-    } catch (err) {
-      onNotify(err.message, 'error');
-    } finally {
-      setSaving(false);
+  function handleNewRowKeyDown(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddRow();
     }
   }
 
-  function startEdit(trip) {
-    setQuickBhadaId(null);
-    setEditingId(trip.id);
-    setEditDraft({
-      trip_date: trip.trip_date,
-      trip_count: String(trip.trip_count),
-      place: trip.place,
-      bhada: String(trip.bhada),
-      tel_amount: String(trip.tel_amount),
-      tel_liters: String(trip.tel_liters),
-      km: String(trip.km),
-      maal_price: String(trip.maal_price),
-      notes: trip.notes || '',
-    });
+  function startCellEdit(trip, field) {
+    const raw = getRawFieldValue(trip, field);
+    skipNextBlurRef.current = false;
+    setActiveCell({ id: trip.id, field, value: raw, original: raw });
   }
 
-  async function saveEdit(tripId) {
-    if (!editDraft || !editDraft.place.trim()) {
-      onNotify('Place cannot be empty.', 'error');
+  async function commitCell(cellToCommit = activeCell) {
+    if (!cellToCommit) return;
+    const { id, field, value, original } = cellToCommit;
+    const trip = trips.find((t) => t.id === id);
+    if (!trip) {
+      setActiveCell(null);
       return;
     }
-    const bhadaNum = Number(editDraft.bhada) || 0;
+
+    if (String(value) === String(original)) {
+      setActiveCell(null);
+      return;
+    }
+
+    let payload = {};
+    if (field === 'place') {
+      if (!value.trim()) {
+        onNotify('Place cannot be empty.', 'error');
+        setActiveCell(null);
+        return;
+      }
+      payload = { place: value.trim() };
+    } else if (field === 'trip_date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        setActiveCell(null);
+        return;
+      }
+      payload = { trip_date: value };
+    } else if (field === 'trip_count') {
+      payload = { trip_count: Math.max(1, Math.round(Number(value) || 1)) };
+    } else if (field === 'bhada') {
+      const b = Math.max(0, Number(value) || 0);
+      payload = { bhada: b, bhada_pending: b > 0 ? 0 : 1 };
+    } else if (field === 'notes') {
+      payload = { notes: value.trim() };
+    } else {
+      payload = { [field]: Math.max(0, Number(value) || 0) };
+    }
+
     setSaving(true);
     try {
-      await api.updateTrip(tripId, {
-        trip_date: editDraft.trip_date,
-        trip_count: Number(editDraft.trip_count) || 1,
-        place: editDraft.place.trim(),
-        bhada: bhadaNum,
-        bhada_pending: bhadaNum > 0 ? 0 : 1,
-        tel_amount: Number(editDraft.tel_amount) || 0,
-        tel_liters: Number(editDraft.tel_liters) || 0,
-        km: Number(editDraft.km) || 0,
-        maal_price: Number(editDraft.maal_price) || 0,
-        notes: editDraft.notes.trim(),
-      });
-      setEditingId(null);
-      setEditDraft(null);
-      onNotify('Trip updated.', 'success');
+      await api.updateTrip(id, payload);
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleCellKeyDown(e, trip, field) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      skipNextBlurRef.current = true;
+      setActiveCell(null);
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      skipNextBlurRef.current = true;
+      const snapshot = activeCell;
+      setActiveCell(null);
+      await commitCell(snapshot);
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      skipNextBlurRef.current = true;
+      const snapshot = activeCell;
+      const idx = EDITABLE_FIELDS.indexOf(field);
+      const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+
+      await commitCell(snapshot);
+
+      if (nextIdx >= 0 && nextIdx < EDITABLE_FIELDS.length) {
+        const nextField = EDITABLE_FIELDS[nextIdx];
+        const refreshedTrip = trips.find((t) => t.id === trip.id) || trip;
+        startCellEdit(refreshedTrip, nextField);
+      } else {
+        setActiveCell(null);
+      }
+    }
+  }
+
+  async function handleCellBlur() {
+    if (skipNextBlurRef.current) {
+      skipNextBlurRef.current = false;
+      return;
+    }
+    const snapshot = activeCell;
+    setActiveCell(null);
+    await commitCell(snapshot);
   }
 
   async function handleDelete(tripId) {
     setSaving(true);
     try {
       await api.deleteTrip(tripId);
-      onNotify('Trip deleted.', 'success');
+      onNotify('Row deleted.', 'success');
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
@@ -258,225 +311,138 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
       trip_date: dateStr,
       km: '',
     }));
-    placeInputRef.current?.focus();
-    placeInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    newPlaceInputRef.current?.focus();
+    newPlaceInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function renderEditableCell(trip, field, displayNode, options = {}) {
+    const isActive = activeCell?.id === trip.id && activeCell?.field === field;
+    const {
+      type = 'text',
+      inputMode = undefined,
+      align = 'left',
+      tdClass = '',
+      placeholder = '',
+      list = undefined,
+    } = options;
+
+    if (isActive) {
+      return (
+        <td className={`border border-emerald-600 bg-emerald-50/40 p-0 ${tdClass}`}>
+          <input
+            type={type}
+            inputMode={inputMode}
+            step={type === 'number' ? 'any' : undefined}
+            min={type === 'number' ? (field === 'trip_count' ? '1' : '0') : undefined}
+            autoFocus
+            list={list}
+            placeholder={placeholder}
+            value={activeCell.value}
+            onChange={(e) => setActiveCell({ ...activeCell, value: e.target.value })}
+            onBlur={handleCellBlur}
+            onKeyDown={(e) => handleCellKeyDown(e, trip, field)}
+            className={`h-full min-h-[34px] w-full bg-white px-2 py-1 text-base text-slate-900 focus:outline-none sm:text-xs ${
+              align === 'right'
+                ? 'text-right tabular-nums'
+                : align === 'center'
+                ? 'text-center tabular-nums'
+                : 'text-left'
+            }`}
+          />
+        </td>
+      );
+    }
+
+    return (
+      <td
+        onClick={() => startCellEdit(trip, field)}
+        title="Click to edit cell"
+        className={`cursor-cell border border-slate-300 px-2 py-1.5 transition hover:bg-emerald-50/50 ${
+          align === 'right'
+            ? 'text-right tabular-nums'
+            : align === 'center'
+            ? 'text-center tabular-nums'
+            : 'text-left'
+        } ${tdClass}`}
+      >
+        {displayNode}
+      </td>
+    );
   }
 
   return (
-    <div className="space-y-4">
-      {/* Quick Add Trip Form */}
-      <form
-        onSubmit={handleAddTrip}
-        className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Add Trip Entry</h2>
-            <p className="text-xs text-slate-500">
-              You can save the <strong>Place</strong> now and leave <strong>Bhada</strong> blank
-              to fill in days later. Diesel rate (₹{truck?.default_diesel_rate ?? 95}/L) estimates
-              missing fuel values.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-700 tabular-nums">
-              Mileage:{' '}
-              {draftPreview.mileage !== null ? `${formatNum(draftPreview.mileage)} km/L` : '—'}
-            </span>
-            <span
-              className={`rounded-md px-2.5 py-1 font-semibold tabular-nums ${
-                draftPreview.bachat >= 0
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-rose-50 text-rose-700'
-              }`}
-            >
-              Est. Bachat: {formatINR(draftPreview.bachat)}
-            </span>
-          </div>
-        </div>
+    <div className="space-y-3">
+      <datalist id="known-places-list">
+        {knownPlaces.map((p) => (
+          <option key={p} value={p} />
+        ))}
+      </datalist>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-9">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
-            <input
-              type="date"
-              required
-              value={draft.trip_date}
-              onChange={(e) => setDraft({ ...draft, trip_date: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Trip</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              value={draft.trip_count}
-              onChange={(e) => setDraft({ ...draft, trip_count: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="col-span-2 block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Place *</span>
-            <input
-              ref={placeInputRef}
-              type="text"
-              list="known-places-list"
-              placeholder="e.g. Mankar, Panagarh"
-              value={draft.place}
-              onChange={(e) => setDraft({ ...draft, place: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-            <datalist id="known-places-list">
-              {knownPlaces.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">
-              Bhada (₹)
-            </span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="Add later"
-              value={draft.bhada}
-              onChange={(e) => setDraft({ ...draft, bhada: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Tel (₹)</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="0"
-              value={draft.tel_amount}
-              onChange={(e) => setDraft({ ...draft, tel_amount: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Tel (Liters)</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="Opt."
-              value={draft.tel_liters}
-              onChange={(e) => setDraft({ ...draft, tel_liters: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">KM</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="0"
-              value={draft.km}
-              onChange={(e) => setDraft({ ...draft, km: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Maal ka price</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="0"
-              value={draft.maal_price}
-              onChange={(e) => setDraft({ ...draft, maal_price: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base tabular-nums sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </label>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <input
-            type="text"
-            placeholder="Optional notes (e.g. party name, material, remarks)"
-            value={draft.notes}
-            onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-            className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-base sm:py-1.5 sm:text-sm focus:border-teal-600 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50 sm:w-auto sm:py-2"
-          >
-            <Plus className="h-4 w-4" />
-            Add Trip
-          </button>
-        </div>
-      </form>
-
-      {/* Pending Bhada Alert Banner */}
+      {/* Pending Bhada Alert Strip */}
       {pendingCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
             <span>
               <strong>
                 {pendingCount} trip{pendingCount === 1 ? '' : 's'}
               </strong>{' '}
-              still need Bhada added. Click <strong>+ Add Bhada</strong> on any row below to
-              enter it in one click.
+              pending Bhada — tap any amber <strong>Pending</strong> cell below to type the
+              amount.
             </span>
           </div>
           <button
             type="button"
             onClick={() => setOnlyPendingBhada((v) => !v)}
-            className={`rounded-lg px-3 py-1 font-semibold transition ${
+            className={`rounded-md px-2.5 py-1 font-semibold transition ${
               onlyPendingBhada
                 ? 'bg-amber-700 text-white'
                 : 'border border-amber-300 bg-white text-amber-800 hover:bg-amber-100'
             }`}
           >
-            {onlyPendingBhada ? 'Show All Trips' : `Show Pending Bhada (${pendingCount})`}
+            {onlyPendingBhada ? 'Show All Rows' : `Filter Pending (${pendingCount})`}
           </button>
         </div>
       )}
 
-      {/* Toolbar & Excel-like Trip Table */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Daily Trip Ledger ({filteredTrips.length}
-              {onlyPendingBhada ? ` of ${trips.length}` : ''})
-            </h3>
+      {/* Excel-Style Spreadsheet Container */}
+      <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs">
+        {/* Excel Ribbon / Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-50 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-md bg-emerald-800 px-2.5 py-1 text-xs font-semibold text-white">
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Trip Sheet ({filteredTrips.length})</span>
+            </div>
+
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search place or date..."
+                placeholder="Find place or date..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-48 rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs focus:border-teal-600 focus:outline-none sm:w-64"
+                className="w-40 rounded-md border border-slate-300 bg-white py-1 pl-7 pr-2.5 text-xs focus:border-emerald-700 focus:outline-none sm:w-52"
               />
             </div>
+
+            <span className="hidden text-[11px] text-slate-500 xl:inline">
+              Click any cell to edit · Tab moves across cells · Enter saves
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {lastTripDate && (
+              <button
+                type="button"
+                onClick={() => prefillSameDate(lastTripDate)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <CopyPlus className="h-3.5 w-3.5 text-emerald-700" />
+                + Same Date ({formatDateShort(lastTripDate)})
+              </button>
+            )}
+
             <input
               ref={fileInputRef}
               type="file"
@@ -488,638 +454,435 @@ export function TripsTab({ summary, monthKey, onChanged, onNotify }) {
               type="button"
               disabled={importing}
               onClick={() => fileInputRef.current?.click()}
-              title="Import existing Excel (.xlsx) or CSV sheet with Date, Trip, Place, Bhada, Tel, KM, Maal ka price"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
             >
               <Upload className="h-3.5 w-3.5" />
-              {importing ? 'Importing...' : 'Import Excel / CSV'}
+              {importing ? 'Importing...' : 'Import'}
             </button>
+
+            {truck && (
+              <button
+                type="button"
+                onClick={() =>
+                  api
+                    .downloadMonthlyXlsx(truck.id, monthKey)
+                    .catch((err) => onNotify(err.message, 'error'))
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-700 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Export .xlsx
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Mobile Trip Cards (< md) */}
-        <div className="divide-y divide-slate-100 md:hidden">
-          {filteredTrips.length === 0 ? (
-            <div className="px-4 py-10 text-center text-sm text-slate-500">
-              {trips.length === 0
-                ? 'No trips logged for this month yet. Add a trip above or import your Excel/CSV sheet.'
-                : 'No trips match your filter.'}
-            </div>
-          ) : (
-            filteredTrips.map((trip) => {
-              const isEditing = editingId === trip.id;
-              const isQuickBhada = quickBhadaId === trip.id;
+        {/* Excel Grid Table (works cleanly on both desktop and mobile via horizontal sheet scroll) */}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+            <thead>
+              {/* Excel-style Column Letters Strip */}
+              <tr className="bg-slate-100 text-[10px] font-semibold text-slate-500">
+                <th className="w-9 border border-slate-300 bg-slate-200/70 py-0.5 text-center" />
+                <th className="border border-slate-300 py-0.5 text-center">A</th>
+                <th className="border border-slate-300 py-0.5 text-center">B</th>
+                <th className="border border-slate-300 py-0.5 text-center">C</th>
+                <th className="border border-slate-300 py-0.5 text-center">D</th>
+                <th className="border border-slate-300 py-0.5 text-center">E</th>
+                <th className="border border-slate-300 py-0.5 text-center">F</th>
+                <th className="border border-slate-300 py-0.5 text-center">G</th>
+                <th className="border border-slate-300 py-0.5 text-center">H</th>
+                <th className="border border-slate-300 py-0.5 text-center">I</th>
+                <th className="border border-slate-300 py-0.5 text-center">J</th>
+                <th className="border border-slate-300 py-0.5 text-center">K</th>
+                <th className="w-16 border border-slate-300 py-0.5 text-center" />
+              </tr>
+              {/* Column Headers matching user's Excel sheet */}
+              <tr className="bg-emerald-900 text-xs font-semibold text-white">
+                <th className="border border-emerald-800 px-2 py-2 text-center">#</th>
+                <th className="w-28 border border-emerald-800 px-2 py-2">Date</th>
+                <th className="w-14 border border-emerald-800 px-2 py-2 text-center">Trip</th>
+                <th className="min-w-[160px] border border-emerald-800 px-2 py-2">Place</th>
+                <th className="w-28 border border-emerald-800 px-2 py-2 text-right">Bhada</th>
+                <th className="w-24 border border-emerald-800 px-2 py-2 text-right">Tel (₹)</th>
+                <th className="w-20 border border-emerald-800 px-2 py-2 text-right">Tel (L)</th>
+                <th className="w-20 border border-emerald-800 px-2 py-2 text-right">KM</th>
+                <th className="w-20 border border-emerald-800 px-2 py-2 text-right">Mileage</th>
+                <th className="w-28 border border-emerald-800 px-2 py-2 text-right">Bachat</th>
+                <th className="w-28 border border-emerald-800 px-2 py-2 text-right">
+                  Maal ka price
+                </th>
+                <th className="min-w-[130px] border border-emerald-800 px-2 py-2">Notes</th>
+                <th className="w-16 border border-emerald-800 px-2 py-2 text-center">Row</th>
+              </tr>
+            </thead>
 
-              if (isEditing && editDraft) {
+            <tbody>
+              {filteredTrips.map((trip, index) => {
+                const prevTrip = index > 0 ? filteredTrips[index - 1] : null;
+                const sameDateAsPrev = prevTrip && prevTrip.trip_date === trip.trip_date;
+
                 return (
-                  <div key={trip.id} className="space-y-3 bg-amber-50/60 p-4">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Date</span>
-                        <input
-                          type="date"
-                          value={editDraft.trip_date}
-                          onChange={(e) => setEditDraft({ ...editDraft, trip_date: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Trip</span>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min="1"
-                          value={editDraft.trip_count}
-                          onChange={(e) => setEditDraft({ ...editDraft, trip_count: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
-                        />
-                      </label>
-                      <label className="col-span-2 block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Place</span>
-                        <input
-                          type="text"
-                          value={editDraft.place}
-                          onChange={(e) => setEditDraft({ ...editDraft, place: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Bhada (₹)</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={editDraft.bhada}
-                          onChange={(e) => setEditDraft({ ...editDraft, bhada: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Maal Price</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={editDraft.maal_price}
-                          onChange={(e) => setEditDraft({ ...editDraft, maal_price: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">Tel (₹)</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={editDraft.tel_amount}
-                          onChange={(e) => setEditDraft({ ...editDraft, tel_amount: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="mb-1 block text-[11px] font-medium text-slate-600">KM</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={editDraft.km}
-                          onChange={(e) => setEditDraft({ ...editDraft, km: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base tabular-nums"
-                        />
-                      </label>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveEdit(trip.id)}
-                        disabled={saving}
-                        className="flex-1 rounded-lg bg-teal-700 py-2 text-sm font-semibold text-white"
-                      >
-                        Save Changes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(null);
-                          setEditDraft(null);
-                        }}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                );
-              }
+                  <tr
+                    key={trip.id}
+                    className={
+                      index % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'
+                    }
+                  >
+                    {/* Row number gutter */}
+                    <td className="border border-slate-300 bg-slate-100 px-1.5 py-1.5 text-center text-[11px] font-medium text-slate-500 tabular-nums select-none">
+                      {index + 1}
+                    </td>
 
-              return (
-                <div key={trip.id} className="space-y-2.5 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
+                    {/* Date */}
+                    {renderEditableCell(
+                      trip,
+                      'trip_date',
+                      sameDateAsPrev ? (
+                        <span className="text-slate-400">
+                          ↳ {formatDateShort(trip.trip_date)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-slate-800">
                           {formatDateShort(trip.trip_date)}
                         </span>
-                        <span className="text-xs text-slate-500">Trip {trip.trip_count}</span>
+                      ),
+                      { type: 'date', tdClass: 'whitespace-nowrap' },
+                    )}
+
+                    {/* Trip count */}
+                    {renderEditableCell(
+                      trip,
+                      'trip_count',
+                      <span className="text-slate-800">{trip.trip_count}</span>,
+                      { type: 'number', inputMode: 'numeric', align: 'center' },
+                    )}
+
+                    {/* Place */}
+                    {renderEditableCell(
+                      trip,
+                      'place',
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-medium text-slate-900">{trip.place}</span>
                         {trip.hissab_id ? (
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                             Settled
                           </span>
                         ) : null}
-                      </div>
-                      <div className="mt-1 text-base font-bold text-slate-900">{trip.place}</div>
-                      {trip.notes && <div className="text-xs text-slate-500">{trip.notes}</div>}
-                    </div>
-                    <div className="text-right tabular-nums">
-                      <div className="text-[11px] font-medium text-slate-500">Bachat</div>
-                      <div
-                        className={`text-base font-bold ${
-                          trip.bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        {formatINR(trip.bachat)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs tabular-nums">
-                    <div>
-                      <div className="text-[11px] text-slate-500">Bhada</div>
-                      {isQuickBhada ? (
-                        <div className="mt-1 flex items-center gap-1">
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min="0"
-                            step="any"
-                            autoFocus
-                            placeholder="₹"
-                            value={quickBhadaValue}
-                            onChange={(e) => setQuickBhadaValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                saveQuickBhada(trip);
-                              }
-                            }}
-                            className="w-24 rounded border border-teal-600 bg-white px-2 py-1 text-base font-semibold"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => saveQuickBhada(trip)}
-                            className="rounded bg-teal-700 p-1.5 text-white"
-                          >
-                            <Check className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setQuickBhadaId(null)}
-                            className="rounded border border-slate-300 bg-white p-1.5 text-slate-600"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </div>
-                      ) : trip.bhada_pending ? (
-                        <button
-                          type="button"
-                          onClick={() => startQuickBhada(trip)}
-                          className="mt-0.5 inline-flex items-center rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800"
-                        >
-                          + Add Bhada
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => startQuickBhada(trip)}
-                          className="mt-0.5 text-sm font-semibold text-slate-900 underline decoration-slate-300"
-                        >
-                          {formatINR(trip.bhada)}
-                        </button>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="text-[11px] text-slate-500">Tel (Fuel)</div>
-                      <div className="mt-0.5 text-sm font-medium text-slate-900">
-                        {trip.effective_tel_amount > 0
-                          ? `${formatINR(trip.effective_tel_amount)} (${formatNum(trip.effective_tel_liters)} L)`
-                          : '—'}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-[11px] text-slate-500">KM &amp; Mileage</div>
-                      <div className="mt-0.5 font-medium text-slate-800">
-                        {trip.km > 0 ? `${formatNum(trip.km)} km` : '—'}
-                        {trip.mileage !== null ? ` · ${formatNum(trip.mileage)} km/L` : ''}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-[11px] text-slate-500">Maal ka price</div>
-                      <div className="mt-0.5 font-medium text-slate-800">
-                        {formatINR(trip.maal_price)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => prefillSameDate(trip.trip_date)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700"
-                    >
-                      <CopyPlus className="h-3.5 w-3.5" />
-                      Same Date
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => startEdit(trip)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(trip.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-          {trips.length > 0 && (
-            <div className="bg-slate-50 p-4 text-xs font-semibold tabular-nums">
-              <div className="flex justify-between text-slate-700">
-                <span>Monthly Totals ({totals.total_trips} trips · {formatNum(totals.total_km)} km)</span>
-                <span className={totals.trip_bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
-                  Bachat: {formatINR(totals.trip_bachat)}
-                </span>
-              </div>
-              <div className="mt-1 flex justify-between text-slate-500 font-normal">
-                <span>Bhada {formatINR(totals.total_bhada)}</span>
-                <span>Tel {formatINR(totals.total_tel_amount)}</span>
-                <span>Maal {formatINR(totals.total_maal_price)}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Desktop Spreadsheet Table (md+) */}
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                <th className="px-3 py-2.5">Date</th>
-                <th className="px-2 py-2.5 text-center">Trip</th>
-                <th className="px-3 py-2.5">Place</th>
-                <th className="px-3 py-2.5 text-right">Bhada</th>
-                <th className="px-3 py-2.5 text-right">Tel (₹ / L)</th>
-                <th className="px-3 py-2.5 text-right">KM</th>
-                <th className="px-3 py-2.5 text-right">Mileage</th>
-                <th className="px-3 py-2.5 text-right">Bachat</th>
-                <th className="px-3 py-2.5 text-right">Maal ka price</th>
-                <th className="px-3 py-2.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTrips.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-500">
-                    {trips.length === 0
-                      ? 'No trips logged for this month yet. Add a trip above or import your Excel/CSV sheet.'
-                      : 'No trips match your filter.'}
-                  </td>
-                </tr>
-              ) : (
-                filteredTrips.map((trip, index) => {
-                  const isEditing = editingId === trip.id;
-                  const isQuickBhada = quickBhadaId === trip.id;
-                  const prevTrip = index > 0 ? filteredTrips[index - 1] : null;
-                  const sameDateAsPrev = prevTrip && prevTrip.trip_date === trip.trip_date;
-
-                  if (isEditing && editDraft) {
-                    return (
-                      <tr key={trip.id} className="bg-amber-50/50">
-                        <td className="px-2 py-2">
-                          <input
-                            type="date"
-                            value={editDraft.trip_date}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, trip_date: e.target.value })
-                            }
-                            className="w-32 rounded border border-slate-300 px-1.5 py-1 text-xs"
-                          />
-                        </td>
-                        <td className="px-2 py-2">
-                          <input
-                            type="number"
-                            min="1"
-                            value={editDraft.trip_count}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, trip_count: e.target.value })
-                            }
-                            className="w-12 rounded border border-slate-300 px-1.5 py-1 text-center text-xs tabular-nums"
-                          />
-                        </td>
-                        <td className="px-2 py-2">
-                          <input
-                            type="text"
-                            value={editDraft.place}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, place: e.target.value })
-                            }
-                            className="w-36 rounded border border-slate-300 px-2 py-1 text-xs"
-                          />
-                        </td>
-                        <td className="px-2 py-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editDraft.bhada}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, bhada: e.target.value })
-                            }
-                            className="w-24 rounded border border-slate-300 px-1.5 py-1 text-right text-xs tabular-nums"
-                          />
-                        </td>
-                        <td className="px-2 py-2">
-                          <div className="flex items-center justify-end gap-1">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              placeholder="₹"
-                              value={editDraft.tel_amount}
-                              onChange={(e) =>
-                                setEditDraft({ ...editDraft, tel_amount: e.target.value })
-                              }
-                              className="w-20 rounded border border-slate-300 px-1.5 py-1 text-right text-xs tabular-nums"
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              placeholder="L"
-                              value={editDraft.tel_liters}
-                              onChange={(e) =>
-                                setEditDraft({ ...editDraft, tel_liters: e.target.value })
-                              }
-                              className="w-14 rounded border border-slate-300 px-1.5 py-1 text-right text-xs tabular-nums"
-                            />
-                          </div>
-                        </td>
-                        <td className="px-2 py-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editDraft.km}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, km: e.target.value })
-                            }
-                            className="w-16 rounded border border-slate-300 px-1.5 py-1 text-right text-xs tabular-nums"
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-right text-xs text-slate-400">Auto</td>
-                        <td className="px-3 py-2 text-right text-xs text-slate-400">Auto</td>
-                        <td className="px-2 py-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editDraft.maal_price}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, maal_price: e.target.value })
-                            }
-                            className="w-20 rounded border border-slate-300 px-1.5 py-1 text-right text-xs tabular-nums"
-                          />
-                        </td>
-                        <td className="px-2 py-2 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => saveEdit(trip.id)}
-                              disabled={saving}
-                              className="rounded bg-teal-700 p-1.5 text-white hover:bg-teal-800"
-                              title="Save"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingId(null);
-                                setEditDraft(null);
-                              }}
-                              className="rounded border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                              title="Cancel"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  }
-
-                  return (
-                    <tr
-                      key={trip.id}
-                      onDoubleClick={() => startEdit(trip)}
-                      className="transition hover:bg-slate-50/80"
-                    >
-                      <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-800 tabular-nums">
-                        {sameDateAsPrev ? (
-                          <span className="text-xs text-slate-400">
-                            ↳ {formatDateShort(trip.trip_date)}
-                          </span>
-                        ) : (
-                          formatDateShort(trip.trip_date)
-                        )}
-                      </td>
-                      <td className="px-2 py-2 text-center text-slate-700 tabular-nums">
-                        {trip.trip_count}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-slate-900">{trip.place}</span>
-                          {trip.hissab_id ? (
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                              Settled
-                            </span>
-                          ) : null}
-                        </div>
-                        {trip.notes && (
-                          <div className="text-xs text-slate-500">{trip.notes}</div>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                        {isQuickBhada ? (
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              autoFocus
-                              placeholder="₹ Bhada"
-                              value={quickBhadaValue}
-                              onChange={(e) => setQuickBhadaValue(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  saveQuickBhada(trip);
-                                } else if (e.key === 'Escape') {
-                                  setQuickBhadaId(null);
-                                }
-                              }}
-                              className="w-24 rounded border border-teal-600 bg-white px-2 py-1 text-right text-xs font-semibold tabular-nums focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => saveQuickBhada(trip)}
-                              disabled={saving}
-                              className="rounded bg-teal-700 p-1 text-white hover:bg-teal-800"
-                              title="Save Bhada"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setQuickBhadaId(null)}
-                              className="rounded border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-100"
-                              title="Cancel"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : trip.bhada_pending ? (
-                          <button
-                            type="button"
-                            onClick={() => startQuickBhada(trip)}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
-                            title="Click to enter Bhada now"
-                          >
-                            + Add Bhada
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => startQuickBhada(trip)}
-                            className="font-medium text-slate-900 underline decoration-transparent transition hover:text-teal-700 hover:decoration-teal-500"
-                            title="Click to update Bhada"
-                          >
-                            {formatINR(trip.bhada)}
-                          </button>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                        {trip.effective_tel_amount > 0 || trip.effective_tel_liters > 0 ? (
-                          <div>
-                            <div className="text-slate-900">
-                              {formatINR(trip.effective_tel_amount)}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {formatNum(trip.effective_tel_liters)} L
-                              {trip.tel_liters_estimated ? ' (est)' : ''}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right text-slate-800 tabular-nums">
-                        {trip.km > 0 ? formatNum(trip.km) : <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                        {trip.mileage !== null ? (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
-                            {formatNum(trip.mileage)}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td
-                        className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${
-                          trip.bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        {formatINR(trip.bachat)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right text-slate-800 tabular-nums">
-                        {formatINR(trip.maal_price)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => prefillSameDate(trip.trip_date)}
-                            title={`Add another trip on ${formatDateShort(trip.trip_date)}`}
-                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-teal-700"
-                          >
-                            <CopyPlus className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => startEdit(trip)}
-                            title="Edit full trip row"
-                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(trip.id)}
-                            title="Delete trip"
-                            className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-            {trips.length > 0 && (
-              <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900 tabular-nums">
-                  <td className="px-3 py-2.5">TOTAL</td>
-                  <td className="px-2 py-2.5 text-center">{totals.total_trips}</td>
-                  <td className="px-3 py-2.5 text-xs text-slate-500">
-                    {trips.length} row{trips.length === 1 ? '' : 's'}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">{formatINR(totals.total_bhada)}</td>
-                  <td className="px-3 py-2.5 text-right">
-                    <div>{formatINR(totals.total_tel_amount)}</div>
-                    {totals.total_tel_liters > 0 && (
-                      <div className="text-[11px] font-normal text-slate-500">
-                        {formatNum(totals.total_tel_liters)} L
-                      </div>
+                      </div>,
+                      { list: 'known-places-list' },
                     )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">{formatNum(totals.total_km)}</td>
-                  <td className="px-3 py-2.5 text-right">
-                    {totals.average_mileage !== null ? formatNum(totals.average_mileage) : '—'}
-                  </td>
-                  <td
-                    className={`px-3 py-2.5 text-right ${
-                      totals.trip_bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                    }`}
+
+                    {/* Bhada */}
+                    {renderEditableCell(
+                      trip,
+                      'bhada',
+                      trip.bhada_pending ? (
+                        <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Pending
+                        </span>
+                      ) : (
+                        <span className="font-medium text-slate-900">
+                          {formatINR(trip.bhada)}
+                        </span>
+                      ),
+                      {
+                        type: 'number',
+                        inputMode: 'decimal',
+                        align: 'right',
+                        placeholder: '0',
+                        tdClass: trip.bhada_pending ? 'bg-amber-50/60' : '',
+                      },
+                    )}
+
+                    {/* Tel (₹) */}
+                    {renderEditableCell(
+                      trip,
+                      'tel_amount',
+                      trip.effective_tel_amount > 0 ? (
+                        <span className="text-slate-900">
+                          {formatINR(trip.effective_tel_amount)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      ),
+                      { type: 'number', inputMode: 'decimal', align: 'right', placeholder: '0' },
+                    )}
+
+                    {/* Tel (L) */}
+                    {renderEditableCell(
+                      trip,
+                      'tel_liters',
+                      trip.effective_tel_liters > 0 ? (
+                        <span className="text-slate-700">
+                          {formatNum(trip.effective_tel_liters)}
+                          {trip.tel_liters_estimated ? '*' : ''}
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      ),
+                      { type: 'number', inputMode: 'decimal', align: 'right', placeholder: '0' },
+                    )}
+
+                    {/* KM */}
+                    {renderEditableCell(
+                      trip,
+                      'km',
+                      trip.km > 0 ? (
+                        <span className="text-slate-900">{formatNum(trip.km)}</span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      ),
+                      { type: 'number', inputMode: 'decimal', align: 'right', placeholder: '0' },
+                    )}
+
+                    {/* Mileage (Formula) */}
+                    <td className="border border-slate-300 bg-slate-50/80 px-2 py-1.5 text-right font-medium text-slate-700 tabular-nums">
+                      {trip.mileage !== null ? formatNum(trip.mileage) : <span className="text-slate-400">—</span>}
+                    </td>
+
+                    {/* Bachat (Formula) */}
+                    <td
+                      className={`border border-slate-300 bg-slate-50/80 px-2 py-1.5 text-right font-bold tabular-nums ${
+                        trip.bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {formatINR(trip.bachat)}
+                    </td>
+
+                    {/* Maal ka price */}
+                    {renderEditableCell(
+                      trip,
+                      'maal_price',
+                      <span className="text-slate-800">{formatINR(trip.maal_price)}</span>,
+                      { type: 'number', inputMode: 'decimal', align: 'right', placeholder: '0' },
+                    )}
+
+                    {/* Notes */}
+                    {renderEditableCell(
+                      trip,
+                      'notes',
+                      trip.notes ? (
+                        <span className="text-slate-600">{trip.notes}</span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      ),
+                      { placeholder: 'Add note...' },
+                    )}
+
+                    {/* Row Actions */}
+                    <td className="border border-slate-300 px-1 py-1 text-center">
+                      <div className="inline-flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => prefillSameDate(trip.trip_date)}
+                          title={`Add 2nd trip on ${formatDateShort(trip.trip_date)}`}
+                          className="rounded p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                        >
+                          <CopyPlus className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(trip.id)}
+                          title="Delete row"
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {/* Inline Excel New-Row Entry */}
+              <tr className="bg-emerald-50/40">
+                <td className="border border-slate-300 bg-emerald-100/70 px-1.5 py-1.5 text-center font-bold text-emerald-800">
+                  +
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row date"
+                    type="date"
+                    value={draft.trip_date}
+                    onChange={(e) => setDraft({ ...draft, trip_date: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-1.5 py-1 text-base text-slate-900 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row trip count"
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    value={draft.trip_count}
+                    onChange={(e) => setDraft({ ...draft, trip_count: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-1.5 py-1 text-center text-base tabular-nums text-slate-900 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    ref={newPlaceInputRef}
+                    aria-label="New row place"
+                    type="text"
+                    list="known-places-list"
+                    placeholder="Type Place..."
+                    value={draft.place}
+                    onChange={(e) => setDraft({ ...draft, place: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row bhada"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="Later"
+                    value={draft.bhada}
+                    onChange={(e) => setDraft({ ...draft, bhada: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row tel rupees"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="0"
+                    value={draft.tel_amount}
+                    onChange={(e) => setDraft({ ...draft, tel_amount: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row tel liters"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="Opt."
+                    value={draft.tel_liters}
+                    onChange={(e) => setDraft({ ...draft, tel_liters: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row km"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="0"
+                    value={draft.km}
+                    onChange={(e) => setDraft({ ...draft, km: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-right text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 bg-slate-50/70 px-2 py-1.5 text-right text-slate-500 tabular-nums">
+                  {draftPreview.mileage !== null ? formatNum(draftPreview.mileage) : '—'}
+                </td>
+                <td
+                  className={`border border-slate-300 bg-slate-50/70 px-2 py-1.5 text-right font-semibold tabular-nums ${
+                    draftPreview.bachat >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {draft.place || draft.bhada || draft.tel_amount ? formatINR(draftPreview.bachat) : '—'}
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row maal price"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="0"
+                    value={draft.maal_price}
+                    onChange={(e) => setDraft({ ...draft, maal_price: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-right text-base tabular-nums text-slate-900 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-0">
+                  <input
+                    aria-label="New row notes"
+                    type="text"
+                    placeholder="Note..."
+                    value={draft.notes}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                    onKeyDown={handleNewRowKeyDown}
+                    className="h-full min-h-[36px] w-full bg-transparent px-2 py-1 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none sm:text-xs"
+                  />
+                </td>
+                <td className="border border-slate-300 p-1 text-center">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleAddRow}
+                    className="inline-flex w-full items-center justify-center gap-0.5 rounded bg-emerald-700 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
-                    {formatINR(totals.trip_bachat)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    {formatINR(totals.total_maal_price)}
-                  </td>
-                  <td className="px-3 py-2.5" />
-                </tr>
-              </tfoot>
-            )}
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+
+            {/* Excel TOTAL Summary Row */}
+            <tfoot>
+              <tr className="bg-slate-200/80 font-bold text-slate-900 tabular-nums">
+                <td className="border border-slate-300 px-1.5 py-2 text-center">Σ</td>
+                <td className="border border-slate-300 px-2 py-2">TOTAL</td>
+                <td className="border border-slate-300 px-2 py-2 text-center">
+                  {totals.total_trips || 0}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-[11px] font-medium text-slate-600">
+                  {trips.length} row{trips.length === 1 ? '' : 's'}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {formatINR(totals.total_bhada || 0)}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {formatINR(totals.total_tel_amount || 0)}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {formatNum(totals.total_tel_liters || 0)}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {formatNum(totals.total_km || 0)}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {totals.average_mileage !== null && totals.average_mileage !== undefined
+                    ? formatNum(totals.average_mileage)
+                    : '—'}
+                </td>
+                <td
+                  className={`border border-slate-300 px-2 py-2 text-right ${
+                    (totals.trip_bachat || 0) >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                  }`}
+                >
+                  {formatINR(totals.trip_bachat || 0)}
+                </td>
+                <td className="border border-slate-300 px-2 py-2 text-right">
+                  {formatINR(totals.total_maal_price || 0)}
+                </td>
+                <td colSpan={2} className="border border-slate-300 px-2 py-2 text-[11px] font-normal text-slate-600">
+                  * estimated liters from ₹{truck?.default_diesel_rate ?? 95}/L
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

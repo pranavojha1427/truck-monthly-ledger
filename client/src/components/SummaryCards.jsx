@@ -17,7 +17,12 @@ export function SummaryCards({ summary, onOpenHissab }) {
   const hasBaki = totals.closing_baki > 0.01;
 
   return (
-    <div className="space-y-3 no-print">
+    <section className="space-y-3 pt-2 no-print" aria-label="Monthly Summary and Deductions">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          Monthly Summary, Deductions &amp; Driver Baki
+        </h2>
+      </div>
       {/* 5 Executive KPI Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 xl:grid-cols-5">
         {/* Net Truck Profit */}
@@ -83,9 +88,9 @@ export function SummaryCards({ summary, onOpenHissab }) {
         </div>
 
         {/* Fuel & Mileage */}
-        <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-4">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 sm:text-xs">
               Fuel &amp; Mileage
             </span>
             <span className="rounded-lg bg-amber-50 p-1.5 text-amber-600">
@@ -200,6 +205,6 @@ export function SummaryCards({ summary, onOpenHissab }) {
           </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
