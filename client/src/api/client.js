@@ -1,4 +1,28 @@
-export const IS_STATIC_MODE = import.meta.env.VITE_STATIC_MODE === 'true';
+import {
+  IS_STATIC_MODE,
+  cloudStoreApi,
+  initCloudSync,
+  isCloudSyncActive,
+} from './firebaseSync.js';
+
+export {
+  IS_STATIC_MODE,
+  addFamilyMemberEmail,
+  copyCloudToLocalLaptopSqlite,
+  getSyncState,
+  initCloudSync,
+  isCloudSyncActive,
+  pushLocalDataToCloud,
+  removeFamilyMemberEmail,
+  resolveSyncConflict,
+  sendPasswordResetCloud,
+  signInWithEmailCloud,
+  signInWithGoogleCloud,
+  signOutCloud,
+  signUpWithEmailCloud,
+  subscribeSyncState,
+  switchActiveLedger,
+} from './firebaseSync.js';
 
 async function request(url, options = {}) {
   const res = await fetch(url, {
@@ -123,19 +147,25 @@ async function getStaticApi() {
   return staticModulePromise;
 }
 
-function makeDualApi() {
-  if (!IS_STATIC_MODE) return serverApi;
+function makeUnifiedApi() {
+  initCloudSync();
   return new Proxy(
     {},
     {
       get(_target, prop) {
         return async (...args) => {
-          const store = await getStaticApi();
-          return store[prop](...args);
+          if (isCloudSyncActive()) {
+            return cloudStoreApi[prop](...args);
+          }
+          if (IS_STATIC_MODE) {
+            const store = await getStaticApi();
+            return store[prop](...args);
+          }
+          return serverApi[prop](...args);
         };
       },
     },
   );
 }
 
-export const api = makeDualApi();
+export const api = makeUnifiedApi();

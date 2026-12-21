@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Download,
   FileText,
   HandCoins,
   ListChecks,
+  RefreshCw,
   Settings,
   Truck,
   UserCheck,
   Wallet,
 } from 'lucide-react';
-import { IS_STATIC_MODE, api } from './api/client';
+import { IS_STATIC_MODE, api, getSyncState, subscribeSyncState } from './api/client';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { DriverTab } from './components/DriverTab';
 import { HissabTab } from './components/HissabTab';
 import { KharchaTab } from './components/KharchaTab';
@@ -68,8 +72,18 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('trips');
   const [showTruckModal, setShowTruckModal] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [syncState, setSyncState] = useState(() => getSyncState());
   const [toast, setToast] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => subscribeSyncState(setSyncState), []);
+
+  useEffect(() => {
+    if (syncState.status === 'conflict') {
+      setShowSyncModal(true);
+    }
+  }, [syncState.status]);
 
   const notify = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
@@ -144,13 +158,21 @@ export default function App() {
   const refreshAll = useCallback(
     async (preferredTruckId) => {
       const id = preferredTruckId || activeTruckId;
-      await loadBootstrap(id);
-      if (id) {
-        await loadSummary(id, monthKey);
+      const chosenId = await loadBootstrap(id);
+      if (chosenId) {
+        await loadSummary(chosenId, monthKey);
       }
     },
     [activeTruckId, monthKey, loadBootstrap, loadSummary],
   );
+
+  const lastRevisionRef = useRef(0);
+  useEffect(() => {
+    if (syncState.dataRevision > lastRevisionRef.current) {
+      lastRevisionRef.current = syncState.dataRevision;
+      refreshAll();
+    }
+  }, [syncState.dataRevision, refreshAll]);
 
   const totals = summary?.totals;
   const activeTruck = summary?.truck || trucks.find((t) => t.id === activeTruckId);
@@ -234,7 +256,13 @@ export default function App() {
                     My Truck Khata
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    {IS_STATIC_MODE ? 'Saved on This Device' : 'Saved on This Computer'}
+                    {syncState.status === 'synced'
+                      ? 'Cloud Synced (Live)'
+                      : syncState.status === 'offline'
+                      ? 'Offline · Queued for Sync'
+                      : IS_STATIC_MODE
+                      ? 'Saved on This Device'
+                      : 'Saved on This Computer'}
                   </div>
                 </div>
               </div>
@@ -310,6 +338,44 @@ export default function App() {
           </div>
 
           <div className="space-y-2 p-3">
+            <button
+              type="button"
+              onClick={() => setShowSyncModal(true)}
+              className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                syncState.status === 'synced'
+                  ? 'border-emerald-700/60 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60'
+                  : syncState.status === 'offline' || syncState.status === 'conflict'
+                  ? 'border-amber-700/60 bg-amber-950/60 text-amber-300 hover:bg-amber-900/60'
+                  : 'border-slate-800 bg-slate-900 text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <span className="flex items-center gap-2 truncate">
+                {syncState.status === 'offline' ? (
+                  <CloudOff className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {syncState.status === 'synced'
+                    ? syncState.user?.email || 'Cloud Synced'
+                    : syncState.status === 'offline'
+                    ? 'Offline · Saved'
+                    : syncState.status === 'conflict'
+                    ? 'Resolve Cloud Sync'
+                    : 'Sync Phone & Laptop'}
+                </span>
+              </span>
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  syncState.status === 'synced'
+                    ? 'bg-emerald-400'
+                    : syncState.status === 'offline' || syncState.status === 'conflict'
+                    ? 'bg-amber-400'
+                    : 'bg-slate-500'
+                }`}
+              />
+            </button>
+
             {installPrompt && (
               <button
                 type="button"
@@ -386,6 +452,37 @@ export default function App() {
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowSyncModal(true)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                    syncState.status === 'conflict'
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                      : syncState.status === 'synced'
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : syncState.status === 'offline'
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-slate-700 bg-slate-900 text-slate-200'
+                  }`}
+                  aria-label="Cloud Sync"
+                >
+                  {syncState.status === 'offline' ? (
+                    <CloudOff className="h-3.5 w-3.5" />
+                  ) : syncState.status === 'connecting' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Cloud className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {syncState.status === 'synced'
+                      ? 'Synced'
+                      : syncState.status === 'offline'
+                      ? 'Offline'
+                      : syncState.status === 'conflict'
+                      ? 'Sync?'
+                      : 'Sync'}
+                  </span>
+                </button>
                 {installPrompt && (
                   <button
                     type="button"
@@ -504,6 +601,37 @@ export default function App() {
                   ))}
                 </select>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowSyncModal(true)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-2xs transition ${
+                  syncState.status === 'conflict'
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : syncState.status === 'synced'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : syncState.status === 'offline'
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                }`}
+              >
+                {syncState.status === 'offline' ? (
+                  <CloudOff className="h-3.5 w-3.5" />
+                ) : syncState.status === 'connecting' ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5" />
+                )}
+                {syncState.status === 'synced'
+                  ? `Synced · ${(syncState.user?.email || '').split('@')[0]}`
+                  : syncState.status === 'offline'
+                  ? 'Offline (Will Sync)'
+                  : syncState.status === 'conflict'
+                  ? 'Resolve Sync'
+                  : syncState.status === 'connecting'
+                  ? 'Syncing...'
+                  : 'Sync Phone & Laptop'}
+              </button>
 
               <button
                 type="button"
@@ -651,6 +779,15 @@ export default function App() {
           onChanged={refreshAll}
           onClose={() => setShowTruckModal(false)}
           onNotify={notify}
+        />
+      )}
+
+      {showSyncModal && (
+        <CloudSyncModal
+          syncState={syncState}
+          onClose={() => setShowSyncModal(false)}
+          onNotify={notify}
+          onDataChanged={() => refreshAll()}
         />
       )}
     </div>

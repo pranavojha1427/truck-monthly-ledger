@@ -1,0 +1,50 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isInvitedEmail(ledgerData) {
+      return request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && (
+          request.auth.token.email in ledgerData.allowedEmails
+          || request.auth.token.email.lower() in ledgerData.allowedEmails
+        );
+    }
+
+    function hasLedgerAccess(ledgerData) {
+      return ledgerData.ownerUid == request.auth.uid
+        || isInvitedEmail(ledgerData);
+    }
+
+    match /ledgers/{ledgerId} {
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+
+      allow get: if isSignedIn() && (
+        ledgerId == request.auth.uid
+        || (resource != null && hasLedgerAccess(resource.data))
+      );
+
+      allow list: if isSignedIn()
+        && hasLedgerAccess(resource.data);
+
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+
+      allow delete: if false;
+
+      match /{subcol}/{docId} {
+        allow read, write: if isSignedIn() && (
+          ledgerId == request.auth.uid
+          || hasLedgerAccess(
+            get(/databases/$(database)/documents/ledgers/$(ledgerId)).data
+          )
+        );
+      }
+    }
+  }
+}

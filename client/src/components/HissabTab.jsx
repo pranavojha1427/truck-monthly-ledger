@@ -148,10 +148,7 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
     fetchPreview();
   }, [
     fetchPreview,
-    summary?.totals?.trip_rows,
-    summary?.totals?.total_kharcha,
-    hissabs.length,
-    collections.length,
+    summary,
   ]);
 
   const khorakiNum = Number(khoraki) || 0;

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Download, Plus, Trash2, Truck, Upload, X } from 'lucide-react';
-import { IS_STATIC_MODE, api } from '../api/client';
+import { IS_STATIC_MODE, api, isCloudSyncActive } from '../api/client';
 
 const EMPTY_TRUCK = {
   name: '',
@@ -199,7 +199,13 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
             {/* Backup & Restore Box */}
             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="text-xs font-semibold text-slate-800">
-                Data Backup ({IS_STATIC_MODE ? 'Browser Storage' : 'Local SQLite'})
+                Data Backup (
+                {isCloudSyncActive()
+                  ? 'Firebase Cloud Sync'
+                  : IS_STATIC_MODE
+                  ? 'Browser Storage'
+                  : 'Local SQLite'}
+                )
               </div>
               <p className="mt-0.5 text-[11px] text-slate-500">
                 Download a JSON backup to save or move your data across devices.
