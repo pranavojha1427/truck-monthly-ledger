@@ -86,3 +86,26 @@ test('computeMonthlySummary aggregates trips, driver wages, kharcha, and net pro
   assert.equal(summary.totals.net_cash_after_advances, 1650);
   assert.equal(summary.kharcha_by_category[0].category, 'Maintenance & Repairs');
 });
+
+test('computeDriverSummary calculates Khoraki on daily basis (daily_khoraki * khoraki_days)', () => {
+  const summary = computeDriverSummary({
+    config: {
+      driver_name: 'Ramesh',
+      base_salary: 0,
+      daily_khoraki: 300,
+      khoraki_days: 30,
+      per_trip_bata: 0,
+      commission_pct: 0,
+    },
+    payments: [{ amount: 2000 }],
+    totalTrips: 14,
+    totalBhada: 50000,
+  });
+
+  // Daily Khoraki = 300 * 30 = 9000 (independent of 14 trips)
+  assert.equal(summary.daily_khoraki, 300);
+  assert.equal(summary.khoraki_days, 30);
+  assert.equal(summary.daily_khoraki_total, 9000);
+  assert.equal(summary.total_wages, 9000);
+  assert.equal(summary.balance_payable, 7000);
+});

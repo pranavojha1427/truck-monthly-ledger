@@ -44,9 +44,9 @@ const TAB_TITLES = {
     subtitle: 'Deduct Tel, Maal, Kharcha & Salary, then record Cash or UPI received from driver.',
   },
   driver: {
-    title: 'Driver Salary',
+    title: 'Driver Salary & Daily Khoraki',
     shortLabel: 'Salary',
-    subtitle: 'Set driver monthly salary, per-trip bata, and money already given to driver.',
+    subtitle: 'Set driver monthly salary, daily khoraki (₹/day), and money already given.',
   },
   kharcha: {
     title: 'Monthly Kharcha',

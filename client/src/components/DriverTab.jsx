@@ -8,16 +8,24 @@ import {
   getDefaultDateForMonth,
 } from '../utils/format';
 
+function getDaysInMonth(monthKey) {
+  if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return 30;
+  const [y, m] = monthKey.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
 export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify }) {
   const truck = summary?.truck;
   const driver = summary?.driver || {};
-  const totalTrips = summary?.totals?.total_trips || 0;
   const totalBhada = summary?.totals?.total_bhada || 0;
+  const activeTripDays = summary?.totals?.active_trip_days || 0;
+  const monthCalendarDays = getDaysInMonth(monthKey);
 
   const [configForm, setConfigForm] = useState({
     driver_name: '',
     base_salary: '',
-    per_trip_bata: '',
+    daily_khoraki: '',
+    khoraki_days: '',
     commission_pct: '',
     notes: '',
   });
@@ -31,10 +39,13 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
   const [savingPayment, setSavingPayment] = useState(false);
 
   useEffect(() => {
+    const defaultRate =
+      driver.daily_khoraki || truck?.default_daily_khoraki || 0;
     setConfigForm({
       driver_name: driver.driver_name || truck?.default_driver_name || '',
       base_salary: driver.base_salary ? String(driver.base_salary) : '',
-      per_trip_bata: driver.per_trip_bata ? String(driver.per_trip_bata) : '',
+      daily_khoraki: defaultRate ? String(defaultRate) : '',
+      khoraki_days: driver.khoraki_days ? String(driver.khoraki_days) : '',
       commission_pct: driver.commission_pct ? String(driver.commission_pct) : '',
       notes: driver.notes || '',
     });
@@ -44,20 +55,38 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
       payment_mode: paymentModes[0] || 'Cash',
       note: '',
     });
-  }, [truck?.id, monthKey, driver.driver_name, driver.base_salary, driver.per_trip_bata, driver.commission_pct, driver.notes]);
+  }, [
+    truck?.id,
+    truck?.default_daily_khoraki,
+    monthKey,
+    driver.driver_name,
+    driver.base_salary,
+    driver.daily_khoraki,
+    driver.khoraki_days,
+    driver.commission_pct,
+    driver.notes,
+  ]);
 
   const livePreview = useMemo(() => {
     const base = Number(configForm.base_salary) || 0;
-    const bataRate = Number(configForm.per_trip_bata) || 0;
+    const dailyRate = Number(configForm.daily_khoraki) || 0;
+    const days = Number(configForm.khoraki_days) || 0;
+    const khorakiTotal = dailyRate * days;
     const commPct = Number(configForm.commission_pct) || 0;
-    const bataTotal = bataRate * totalTrips;
     const commTotal = (totalBhada * commPct) / 100;
+    const legacyBata = driver.bata_total || 0;
     const hissabWages = driver.hissab_wages_total || 0;
-    const total = base + bataTotal + commTotal + hissabWages;
+    const total = base + khorakiTotal + legacyBata + commTotal + hissabWages;
     const paid = driver.total_advances_paid || 0;
     const due = total - paid;
-    return { base, bataTotal, commTotal, hissabWages, total, paid, due };
-  }, [configForm, totalTrips, totalBhada, driver.hissab_wages_total, driver.total_advances_paid]);
+    return { base, dailyRate, days, khorakiTotal, commTotal, legacyBata, hissabWages, total, paid, due };
+  }, [
+    configForm,
+    totalBhada,
+    driver.bata_total,
+    driver.hissab_wages_total,
+    driver.total_advances_paid,
+  ]);
 
   async function handleSaveConfig(e) {
     e.preventDefault();
@@ -69,11 +98,13 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
         month_key: monthKey,
         driver_name: configForm.driver_name.trim(),
         base_salary: Number(configForm.base_salary) || 0,
-        per_trip_bata: Number(configForm.per_trip_bata) || 0,
+        daily_khoraki: Number(configForm.daily_khoraki) || 0,
+        khoraki_days: Number(configForm.khoraki_days) || 0,
+        per_trip_bata: driver.per_trip_bata || 0,
         commission_pct: Number(configForm.commission_pct) || 0,
         notes: configForm.notes.trim(),
       });
-      onNotify('Driver wages updated and deducted from monthly profit.', 'success');
+      onNotify('Driver salary & daily khoraki saved for this month.', 'success');
       await onChanged();
     } catch (err) {
       onNotify(err.message, 'error');
@@ -176,41 +207,88 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-slate-700">
-                Per-Trip Bata (₹)
+                Daily Khoraki (₹/day)
               </span>
               <input
                 type="number"
                 inputMode="decimal"
                 min="0"
                 step="any"
-                placeholder="0"
-                value={configForm.per_trip_bata}
+                placeholder="e.g. 300"
+                value={configForm.daily_khoraki}
                 onChange={(e) =>
-                  setConfigForm({ ...configForm, per_trip_bata: e.target.value })
+                  setConfigForm({ ...configForm, daily_khoraki: e.target.value })
                 }
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
               />
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
-                Commission (% Bhada)
+              <span className="mb-1 flex items-center justify-between text-xs font-medium text-slate-700">
+                <span>Working Days</span>
+                <span className="flex gap-1">
+                  {activeTripDays > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfigForm((prev) => ({ ...prev, khoraki_days: String(activeTripDays) }))
+                      }
+                      className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 hover:bg-teal-50"
+                    >
+                      {activeTripDays}d
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfigForm((prev) => ({ ...prev, khoraki_days: String(monthCalendarDays) }))
+                    }
+                    className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
+                  >
+                    {monthCalendarDays}d
+                  </button>
+                </span>
               </span>
               <input
                 type="number"
                 inputMode="decimal"
                 min="0"
-                max="100"
                 step="any"
                 placeholder="0"
-                value={configForm.commission_pct}
+                value={configForm.khoraki_days}
                 onChange={(e) =>
-                  setConfigForm({ ...configForm, commission_pct: e.target.value })
+                  setConfigForm({ ...configForm, khoraki_days: e.target.value })
                 }
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
               />
             </label>
           </div>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-700">
+              Commission (% Bhada)
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="100"
+              step="any"
+              placeholder="0"
+              value={configForm.commission_pct}
+              onChange={(e) =>
+                setConfigForm({ ...configForm, commission_pct: e.target.value })
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tabular-nums sm:text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+
+          {livePreview.hissabWages > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+              {formatINR(livePreview.hissabWages)} of Khoraki is already deducted inside 10-Day
+              Hissabs. Keep Working Days at 0 here if all Khoraki is settled in Hissab.
+            </div>
+          )}
 
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-700">Notes</span>
@@ -231,9 +309,17 @@ export function DriverTab({ summary, monthKey, paymentModes, onChanged, onNotify
             <span>{formatINR(livePreview.base)}</span>
           </div>
           <div className="flex justify-between text-slate-600">
-            <span>Per-Trip Bata ({totalTrips} trips)</span>
-            <span>{formatINR(livePreview.bataTotal)}</span>
+            <span>
+              Daily Khoraki ({livePreview.days} days × {formatINR(livePreview.dailyRate)}/day)
+            </span>
+            <span>{formatINR(livePreview.khorakiTotal)}</span>
           </div>
+          {livePreview.legacyBata > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>Other Trip Bata</span>
+              <span>{formatINR(livePreview.legacyBata)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-slate-600">
             <span>Commission ({Number(configForm.commission_pct) || 0}% of {formatINR(totalBhada)})</span>
             <span>{formatINR(livePreview.commTotal)}</span>

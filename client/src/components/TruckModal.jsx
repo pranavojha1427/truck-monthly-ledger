@@ -8,6 +8,7 @@ const EMPTY_TRUCK = {
   default_driver_name: '',
   default_diesel_rate: '95',
   default_maal_price: '0',
+  default_daily_khoraki: '0',
 };
 
 export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, onClose, onNotify }) {
@@ -23,6 +24,7 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
           default_driver_name: editingTruck.default_driver_name || '',
           default_diesel_rate: String(editingTruck.default_diesel_rate ?? 95),
           default_maal_price: String(editingTruck.default_maal_price ?? 0),
+          default_daily_khoraki: String(editingTruck.default_daily_khoraki ?? 0),
         }
       : EMPTY_TRUCK,
   );
@@ -38,6 +40,7 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
       default_driver_name: t.default_driver_name || '',
       default_diesel_rate: String(t.default_diesel_rate ?? 95),
       default_maal_price: String(t.default_maal_price ?? 0),
+      default_daily_khoraki: String(t.default_daily_khoraki ?? 0),
     });
   }
 
@@ -61,6 +64,7 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
         default_driver_name: form.default_driver_name.trim(),
         default_diesel_rate: Number(form.default_diesel_rate) || 0,
         default_maal_price: Number(form.default_maal_price) || 0,
+        default_daily_khoraki: Number(form.default_daily_khoraki) || 0,
       };
       if (creating) {
         const res = await api.createTruck(payload);
@@ -288,7 +292,7 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-700">
                   Diesel Rate (₹/L)
@@ -307,7 +311,7 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-700">
-                  Default Maal Price (₹)
+                  Default Maal (₹)
                 </span>
                 <input
                   type="number"
@@ -316,6 +320,23 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
                   value={form.default_maal_price}
                   onChange={(e) =>
                     setForm({ ...form, default_maal_price: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-700">
+                  Daily Khoraki (₹/day)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="e.g. 300"
+                  value={form.default_daily_khoraki}
+                  onChange={(e) =>
+                    setForm({ ...form, default_daily_khoraki: e.target.value })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
                 />

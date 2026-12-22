@@ -46,6 +46,7 @@ export function createEmptyLedgerData(options = {}) {
         default_driver_name: '',
         default_diesel_rate: DEFAULT_DIESEL_RATE,
         default_maal_price: 0,
+        default_daily_khoraki: 0,
         created_at: new Date().toISOString(),
       },
     ],
@@ -461,6 +462,7 @@ export function createJsonLedgerStore({
           round2(toNumber(payload?.default_diesel_rate, DEFAULT_DIESEL_RATE)),
         ),
         default_maal_price: Math.max(0, round2(toNumber(payload?.default_maal_price, 0))),
+        default_daily_khoraki: Math.max(0, round2(toNumber(payload?.default_daily_khoraki, 0))),
         created_at: new Date().toISOString(),
       };
       db.trucks.push(truck);
@@ -485,6 +487,10 @@ export function createJsonLedgerStore({
       truck.default_maal_price = Math.max(
         0,
         round2(toNumber(payload?.default_maal_price, truck.default_maal_price)),
+      );
+      truck.default_daily_khoraki = Math.max(
+        0,
+        round2(toNumber(payload?.default_daily_khoraki, truck.default_daily_khoraki || 0)),
       );
       await saveChanges(db, { upserts: [{ table: 'trucks', record: truck }] });
       return { truck };
@@ -578,7 +584,19 @@ export function createJsonLedgerStore({
       const bachatSubtotal = preview.bachat_before_khoraki;
       const closingBaki = round2(bachatSubtotal - driverWageDeducted - paidCash - paidUpi);
 
+      const khorakiDays = Math.max(0, round2(toNumber(payload?.khoraki_days, 0)));
+      const khorakiRate = Math.max(0, round2(toNumber(payload?.khoraki_rate, 0)));
+
       const itemsSnapshot = {
+        ...(khorakiDays > 0 && khorakiRate > 0
+          ? {
+              khoraki: {
+                days: khorakiDays,
+                rate: khorakiRate,
+                amount: driverWageDeducted,
+              },
+            }
+          : {}),
         expenses: preview.unsettled_expenses.map((e) => ({
           date: e.expense_date,
           label: e.description || e.category,
@@ -938,6 +956,8 @@ export function createJsonLedgerStore({
       }
       cfg.driver_name = String(payload?.driver_name || '').trim();
       cfg.base_salary = Math.max(0, round2(toNumber(payload?.base_salary, 0)));
+      cfg.daily_khoraki = Math.max(0, round2(toNumber(payload?.daily_khoraki, 0)));
+      cfg.khoraki_days = Math.max(0, round2(toNumber(payload?.khoraki_days, 0)));
       cfg.per_trip_bata = Math.max(0, round2(toNumber(payload?.per_trip_bata, 0)));
       cfg.commission_pct = Math.max(0, Math.min(100, round2(toNumber(payload?.commission_pct, 0))));
       cfg.notes = String(payload?.notes || '').trim();

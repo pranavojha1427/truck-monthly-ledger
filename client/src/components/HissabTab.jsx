@@ -35,11 +35,22 @@ function getDefaultHissabRange(monthKey, trips = []) {
   return { from: `${monthKey}-01`, to: getLastDayOfMonth(monthKey) };
 }
 
+function countInclusiveDays(fromDate, toDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+    return 0;
+  }
+  const start = new Date(`${fromDate}T00:00:00Z`).getTime();
+  const end = new Date(`${toDate}T00:00:00Z`).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
 function parseHissabItems(h) {
   try {
     const parsed = typeof h.items_json === 'string' ? JSON.parse(h.items_json) : h.items_json;
     if (parsed && typeof parsed === 'object') {
       return {
+        khoraki: parsed.khoraki && typeof parsed.khoraki === 'object' ? parsed.khoraki : null,
         expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
         collections: Array.isArray(parsed.collections) ? parsed.collections : [],
       };
@@ -47,7 +58,7 @@ function parseHissabItems(h) {
   } catch {
     // ignore malformed json
   }
-  return { expenses: [], collections: [] };
+  return { khoraki: null, expenses: [], collections: [] };
 }
 
 function classifyExpenseCategory(label) {
@@ -83,7 +94,19 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
   const [toDate, setToDate] = useState(initialRange.to);
   const [hissabDate, setHissabDate] = useState(initialRange.to);
 
-  const [khoraki, setKhoraki] = useState('');
+  const defaultDailyRate =
+    summary?.driver?.daily_khoraki || truck?.default_daily_khoraki || 0;
+
+  const [khorakiDays, setKhorakiDays] = useState(() =>
+    String(countInclusiveDays(initialRange.from, initialRange.to) || ''),
+  );
+  const [khorakiRate, setKhorakiRate] = useState(() =>
+    defaultDailyRate ? String(defaultDailyRate) : '',
+  );
+  const [khoraki, setKhoraki] = useState(() => {
+    const d = countInclusiveDays(initialRange.from, initialRange.to);
+    return defaultDailyRate && d > 0 ? String(Math.round(defaultDailyRate * d * 100) / 100) : '';
+  });
   const [paidCash, setPaidCash] = useState('');
   const [paidUpi, setPaidUpi] = useState('');
   const [hissabNotes, setHissabNotes] = useState('');
@@ -111,12 +134,16 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
 
   useEffect(() => {
     const r = getDefaultHissabRange(monthKey, trips);
+    const rate = summary?.driver?.daily_khoraki || truck?.default_daily_khoraki || 0;
+    const days = countInclusiveDays(r.from, r.to);
     setFromDate(r.from);
     setToDate(r.to);
     setHissabDate(r.to);
     setNewExpDate(r.to);
     setNewPayDate(r.to);
-    setKhoraki('');
+    setKhorakiDays(days ? String(days) : '');
+    setKhorakiRate(rate ? String(rate) : '');
+    setKhoraki(rate && days > 0 ? String(Math.round(rate * days * 100) / 100) : '');
     setPaidCash('');
     setPaidUpi('');
     setHissabNotes('');
@@ -130,6 +157,17 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
       note: '',
     });
   }, [truck?.id, monthKey]);
+
+  useEffect(() => {
+    if (defaultDailyRate > 0 && khorakiRate === '' && khoraki === '') {
+      const days = Number(khorakiDays) || countInclusiveDays(fromDate, toDate);
+      setKhorakiRate(String(defaultDailyRate));
+      if (days > 0) {
+        setKhorakiDays(String(days));
+        setKhoraki(String(Math.round(defaultDailyRate * days * 100) / 100));
+      }
+    }
+  }, [defaultDailyRate]);
 
   const fetchPreview = useCallback(async () => {
     if (!truck?.id || !fromDate || !toDate) return;
@@ -158,6 +196,28 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
   const leftAmount = totalHuaBachat - khorakiNum;
   const finalClosingBaki = leftAmount - cashNum - upiNum;
 
+  function updateKhorakiDaily(nextDays, nextRate) {
+    setKhorakiDays(nextDays);
+    setKhorakiRate(nextRate);
+    const d = Number(nextDays) || 0;
+    const r = Number(nextRate) || 0;
+    if (d > 0 && r > 0) {
+      setKhoraki(String(Math.round(d * r * 100) / 100));
+    } else if (nextRate === '') {
+      // Leave custom total intact if user cleared daily rate
+    }
+  }
+
+  function syncDaysFromDates(nextFrom, nextTo) {
+    const days = countInclusiveDays(nextFrom, nextTo);
+    const daysStr = days ? String(days) : '';
+    setKhorakiDays(daysStr);
+    const r = Number(khorakiRate) || 0;
+    if (days > 0 && r > 0) {
+      setKhoraki(String(Math.round(days * r * 100) / 100));
+    }
+  }
+
   function applyPreset(kind) {
     let f = `${monthKey}-01`;
     let t = getLastDayOfMonth(monthKey);
@@ -174,6 +234,7 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
     setHissabDate(t);
     setNewExpDate(t);
     setNewPayDate(t);
+    syncDaysFromDates(f, t);
   }
 
   async function handleQuickAddExpense(e) {
@@ -274,11 +335,17 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
         from_date: fromDate,
         to_date: toDate,
         driver_wage_deducted: khorakiNum,
+        khoraki_days: Number(khorakiDays) || 0,
+        khoraki_rate: Number(khorakiRate) || 0,
         paid_cash: cashNum,
         paid_upi: upiNum,
         notes: hissabNotes.trim(),
       });
-      setKhoraki('');
+      const rate = summary?.driver?.daily_khoraki || truck?.default_daily_khoraki || 0;
+      const days = countInclusiveDays(fromDate, toDate);
+      setKhorakiDays(days ? String(days) : '');
+      setKhorakiRate(rate ? String(rate) : '');
+      setKhoraki(rate && days > 0 ? String(Math.round(rate * days * 100) / 100) : '');
       setPaidCash('');
       setPaidUpi('');
       setHissabNotes('');
@@ -369,7 +436,11 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   <input
                     type="date"
                     value={fromDate}
-                    onChange={(e) => setFromDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFromDate(val);
+                      syncDaysFromDates(val, toDate);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-sm"
                   />
                 </label>
@@ -378,7 +449,11 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   <input
                     type="date"
                     value={toDate}
-                    onChange={(e) => setToDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setToDate(val);
+                      syncDaysFromDates(fromDate, val);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-sm"
                   />
                 </label>
@@ -653,7 +728,7 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                         <td className="border border-slate-300 px-2 py-2.5" />
                       </tr>
 
-                      {/* Khoraki Row */}
+                      {/* Khoraki Row (Daily Basis: Days × ₹/day or direct total) */}
                       <tr className="bg-white">
                         <td className="border border-slate-300 p-1">
                           <input
@@ -664,18 +739,46 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                             step="any"
                             placeholder="9000"
                             value={khoraki}
-                            onChange={(e) => setKhoraki(e.target.value)}
+                            onChange={(e) => {
+                              setKhoraki(e.target.value);
+                              if (khorakiRate) setKhorakiRate('');
+                            }}
                             className="min-h-[40px] w-full rounded border-2 border-emerald-600 bg-white px-2.5 py-1 text-right text-base font-bold text-slate-900 focus:outline-none sm:text-sm"
                           />
                         </td>
-                        <td className="border border-slate-300 px-3 py-2.5 text-base font-bold text-slate-900">
-                          Khoraki
+                        <td className="border border-slate-300 px-3 py-2 text-base font-bold text-slate-900">
+                          <div>Khoraki</div>
+                          <div className="text-[11px] font-normal text-slate-500">
+                            Daily basis (not per trip)
+                          </div>
                         </td>
-                        <td
-                          colSpan={2}
-                          className="border border-slate-300 px-3 py-2.5 text-xs text-slate-500"
-                        >
-                          Driver salary / khuraki
+                        <td colSpan={2} className="border border-slate-300 p-1.5">
+                          <div className="flex flex-wrap items-center gap-1 text-xs">
+                            <input
+                              aria-label="Khoraki days"
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="any"
+                              placeholder="Days"
+                              value={khorakiDays}
+                              onChange={(e) => updateKhorakiDaily(e.target.value, khorakiRate)}
+                              className="w-14 rounded border border-slate-300 bg-slate-50 px-1.5 py-1 text-center font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
+                            />
+                            <span className="text-slate-500">d × ₹</span>
+                            <input
+                              aria-label="Daily Khoraki rate"
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="any"
+                              placeholder="300"
+                              value={khorakiRate}
+                              onChange={(e) => updateKhorakiDaily(khorakiDays, e.target.value)}
+                              className="w-16 rounded border border-slate-300 bg-slate-50 px-1.5 py-1 text-right font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
+                            />
+                            <span className="text-slate-500">/day</span>
+                          </div>
                         </td>
                       </tr>
 
@@ -907,7 +1010,11 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                             <td className="border border-slate-300 px-2 py-1 font-medium">
                               Khoraki
                             </td>
-                            <td className="border border-slate-300 px-2 py-1" />
+                            <td className="border border-slate-300 px-2 py-1 text-[11px] text-slate-500">
+                              {items.khoraki?.days > 0 && items.khoraki?.rate > 0
+                                ? `${items.khoraki.days}d × ₹${items.khoraki.rate}/d`
+                                : ''}
+                            </td>
                           </tr>
                           <tr className="bg-amber-50 font-bold">
                             <td className="border border-slate-300 px-2 py-1 text-right">

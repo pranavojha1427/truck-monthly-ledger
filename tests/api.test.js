@@ -577,3 +577,76 @@ test('Itemized Hissab matching user sheet: Total hua, itemized expenses, dated U
   assert.equal(previewAfterUndo.data.unsettled_expenses.length, 4);
   assert.equal(previewAfterUndo.data.unsettled_trips.length, 2);
 });
+
+test('Daily Khoraki config, truck default_daily_khoraki, active_trip_days, and Hissab daily snapshot', async (t) => {
+  const srv = await startTestServer();
+  t.after(() => srv.close());
+
+  const truckRes = await apiJson(srv.baseUrl, '/api/trucks', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Truck Daily Khoraki',
+      default_daily_khoraki: 300,
+    }),
+  });
+  assert.equal(truckRes.status, 201);
+  assert.equal(truckRes.data.truck.default_daily_khoraki, 300);
+  const truckId = truckRes.data.truck.id;
+
+  // Two trips on the same date + one trip on another date => 3 trips across 2 active_trip_days
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({ truck_id: truckId, trip_date: '2026-12-01', place: 'Mankar', bhada: 10000 }),
+  });
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({ truck_id: truckId, trip_date: '2026-12-01', place: 'Sonai', bhada: 8000 }),
+  });
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({ truck_id: truckId, trip_date: '2026-12-05', place: 'Panagarh', bhada: 12000 }),
+  });
+
+  // Set daily Khoraki on Salary tab: 300/day * 10 days = 3000 (not 3 trips)
+  const cfgRes = await apiJson(srv.baseUrl, '/api/driver-config', {
+    method: 'PUT',
+    body: JSON.stringify({
+      truck_id: truckId,
+      month_key: '2026-12',
+      driver_name: 'Ramesh',
+      base_salary: 0,
+      daily_khoraki: 300,
+      khoraki_days: 10,
+      commission_pct: 0,
+    }),
+  });
+  assert.equal(cfgRes.status, 200);
+  assert.equal(cfgRes.data.config.daily_khoraki, 300);
+  assert.equal(cfgRes.data.config.khoraki_days, 10);
+
+  const summaryRes = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-12`);
+  assert.equal(summaryRes.status, 200);
+  assert.equal(summaryRes.data.totals.total_trips, 3);
+  assert.equal(summaryRes.data.totals.active_trip_days, 2);
+  assert.equal(summaryRes.data.driver.daily_khoraki_total, 3000);
+  assert.equal(summaryRes.data.totals.driver_wages, 3000);
+  assert.equal(summaryRes.data.totals.net_profit, 27000);
+
+  // Hissab also records daily Khoraki breakdown (10d * ₹300/d) when entered via days x rate
+  const hissabRes = await apiJson(srv.baseUrl, '/api/hissabs', {
+    method: 'POST',
+    body: JSON.stringify({
+      truck_id: truckId,
+      month_key: '2026-12',
+      hissab_date: '2026-12-10',
+      from_date: '2026-12-01',
+      to_date: '2026-12-10',
+      driver_wage_deducted: 3000,
+      khoraki_days: 10,
+      khoraki_rate: 300,
+    }),
+  });
+  assert.equal(hissabRes.status, 201);
+  const parsed = JSON.parse(hissabRes.data.hissab.items_json);
+  assert.deepEqual(parsed.khoraki, { days: 10, rate: 300, amount: 3000 });
+});

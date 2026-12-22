@@ -204,8 +204,16 @@ export async function buildMonthlyWorkbook(summary) {
   driverSheet.addRow(['Driver Name', driver.driver_name || '-', '', driver.notes || '']);
   const dRows = [
     ['Base Monthly Salary', driver.base_salary, 'Fixed'],
-    [`Per-Trip Bata (${totals.total_trips} trips × ₹${driver.per_trip_bata})`, driver.bata_total, 'Variable'],
+    [
+      `Daily Khoraki (${driver.khoraki_days || 0} days × ₹${driver.daily_khoraki || 0}/day)`,
+      driver.daily_khoraki_total || 0,
+      'Daily basis',
+    ],
+    ...(driver.bata_total > 0
+      ? [[`Per-Trip Bata (${totals.total_trips} trips × ₹${driver.per_trip_bata})`, driver.bata_total, 'Legacy']]
+      : []),
     [`Commission (${driver.commission_pct}% of Bhada)`, driver.commission_total, 'Variable'],
+    ['Deducted in 10-Day Hissabs (Khoraki)', driver.hissab_wages_total || 0, 'Hissab'],
     ['Total Driver Wages', driver.total_wages, 'Deducted from Monthly Profit'],
     ['Total Advances Paid', driver.total_advances_paid, 'Paid during month'],
     ['Remaining Balance Payable', driver.balance_payable, 'Net due'],
@@ -213,7 +221,7 @@ export async function buildMonthlyWorkbook(summary) {
   for (let i = 0; i < dRows.length; i += 1) {
     const row = driverSheet.addRow(dRows[i]);
     formatCurrencyCells(row, [2]);
-    if (i >= 3) row.font = { bold: true };
+    if (i >= dRows.length - 3) row.font = { bold: true };
   }
 
   driverSheet.addRow([]);

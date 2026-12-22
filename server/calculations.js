@@ -8,7 +8,7 @@ export const EXPENSE_CATEGORIES = [
   'Insurance / Permit / Tax',
   'EMI / Loan',
   'Loading / Unloading',
-  'Driver Bata / Food',
+  'Driver Khoraki / Food',
   'Other Kharcha',
 ];
 
@@ -111,13 +111,18 @@ export function computeDriverSummary({
   hissabWagesTotal = 0,
 }) {
   const baseSalary = round2(toNumber(config?.base_salary, 0));
+  const dailyKhoraki = round2(toNumber(config?.daily_khoraki, 0));
+  const khorakiDays = round2(toNumber(config?.khoraki_days, 0));
   const perTripBata = round2(toNumber(config?.per_trip_bata, 0));
   const commissionPct = round2(toNumber(config?.commission_pct, 0));
   const hissabWages = round2(toNumber(hissabWagesTotal, 0));
 
+  const dailyKhorakiTotal = round2(dailyKhoraki * khorakiDays);
   const bataTotal = round2(perTripBata * toNumber(totalTrips, 0));
   const commissionTotal = round2((toNumber(totalBhada, 0) * commissionPct) / 100);
-  const totalWages = round2(baseSalary + bataTotal + commissionTotal + hissabWages);
+  const totalWages = round2(
+    baseSalary + dailyKhorakiTotal + bataTotal + commissionTotal + hissabWages,
+  );
 
   const totalAdvancesPaid = round2(
     payments.reduce((sum, p) => sum + toNumber(p.amount, 0), 0),
@@ -127,6 +132,9 @@ export function computeDriverSummary({
   return {
     driver_name: config?.driver_name || '',
     base_salary: baseSalary,
+    daily_khoraki: dailyKhoraki,
+    khoraki_days: khorakiDays,
+    daily_khoraki_total: dailyKhorakiTotal,
     per_trip_bata: perTripBata,
     commission_pct: commissionPct,
     bata_total: bataTotal,
@@ -174,8 +182,10 @@ export function computeMonthlySummary({
   let pendingBhadaCount = 0;
   let unsettledTripsCount = 0;
   let unsettledBhada = 0;
+  const distinctTripDates = new Set();
 
   for (const trip of enrichedTrips) {
+    if (trip.trip_date) distinctTripDates.add(trip.trip_date);
     totalTrips += trip.trip_count;
     totalKm += trip.km;
     totalBhada += trip.bhada;
@@ -288,6 +298,7 @@ export function computeMonthlySummary({
     totals: {
       total_trips: totalTrips,
       trip_rows: enrichedTrips.length,
+      active_trip_days: distinctTripDates.size,
       pending_bhada_count: pendingBhadaCount,
       total_km: totalKm,
       total_bhada: totalBhada,

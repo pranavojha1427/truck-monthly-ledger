@@ -285,12 +285,30 @@ function MonthlyReportSheet({ summary, monthKey, savedMeta }) {
               </tr>
               <tr>
                 <td className="border border-slate-300 px-2 py-1">
-                  Bata ({totals.total_trips} × {formatINR(driver.per_trip_bata)})
+                  Daily Khoraki ({driver.khoraki_days || 0}d × {formatINR(driver.daily_khoraki || 0)})
                 </td>
                 <td className="border border-slate-300 px-2 py-1 text-right">
-                  {formatINR(driver.bata_total)}
+                  {formatINR(driver.daily_khoraki_total || 0)}
                 </td>
               </tr>
+              {driver.bata_total > 0 && (
+                <tr>
+                  <td className="border border-slate-300 px-2 py-1">
+                    Other Trip Bata ({totals.total_trips} × {formatINR(driver.per_trip_bata)})
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1 text-right">
+                    {formatINR(driver.bata_total)}
+                  </td>
+                </tr>
+              )}
+              {driver.hissab_wages_total > 0 && (
+                <tr>
+                  <td className="border border-slate-300 px-2 py-1">10-Day Hissab Khoraki</td>
+                  <td className="border border-slate-300 px-2 py-1 text-right">
+                    {formatINR(driver.hissab_wages_total)}
+                  </td>
+                </tr>
+              )}
               <tr>
                 <td className="border border-slate-300 px-2 py-1">
                   Commission ({driver.commission_pct}%)

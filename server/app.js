@@ -439,8 +439,8 @@ export function createApp(db, options = {}) {
       }
 
       const insertTruck = db.prepare(
-        `INSERT INTO trucks (id, name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO trucks (id, name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const t of payload.trucks || []) {
         insertTruck.run(
@@ -450,6 +450,7 @@ export function createApp(db, options = {}) {
           t.default_driver_name || '',
           toNumber(t.default_diesel_rate, DEFAULT_DIESEL_RATE),
           toNumber(t.default_maal_price, 0),
+          toNumber(t.default_daily_khoraki, 0),
           t.created_at || new Date().toISOString(),
         );
       }
@@ -479,8 +480,8 @@ export function createApp(db, options = {}) {
       }
 
       const insertCfg = db.prepare(
-        `INSERT INTO driver_monthly_configs (id, truck_id, month_key, driver_name, base_salary, per_trip_bata, commission_pct, notes, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO driver_monthly_configs (id, truck_id, month_key, driver_name, base_salary, daily_khoraki, khoraki_days, per_trip_bata, commission_pct, notes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const c of payload.driver_monthly_configs || []) {
         insertCfg.run(
@@ -489,6 +490,8 @@ export function createApp(db, options = {}) {
           c.month_key,
           c.driver_name || '',
           toNumber(c.base_salary, 0),
+          toNumber(c.daily_khoraki, 0),
+          toNumber(c.khoraki_days, 0),
           toNumber(c.per_trip_bata, 0),
           toNumber(c.commission_pct, 0),
           c.notes || '',
@@ -635,13 +638,17 @@ export function createApp(db, options = {}) {
       0,
       round2(toNumber(req.body?.default_maal_price, 0)),
     );
+    const defaultDailyKhoraki = Math.max(
+      0,
+      round2(toNumber(req.body?.default_daily_khoraki, 0)),
+    );
 
     const result = db
       .prepare(
-        `INSERT INTO trucks (name, registration_no, default_driver_name, default_diesel_rate, default_maal_price)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO trucks (name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(name, registrationNo, driverName, dieselRate, defaultMaalPrice);
+      .run(name, registrationNo, driverName, dieselRate, defaultMaalPrice, defaultDailyKhoraki);
 
     const truck = db
       .prepare('SELECT * FROM trucks WHERE id = ?')
@@ -671,13 +678,25 @@ export function createApp(db, options = {}) {
       0,
       round2(toNumber(req.body?.default_maal_price, existing.default_maal_price)),
     );
+    const defaultDailyKhoraki = Math.max(
+      0,
+      round2(toNumber(req.body?.default_daily_khoraki, existing.default_daily_khoraki || 0)),
+    );
 
     db.prepare(
       `UPDATE trucks
        SET name = ?, registration_no = ?, default_driver_name = ?,
-           default_diesel_rate = ?, default_maal_price = ?
+           default_diesel_rate = ?, default_maal_price = ?, default_daily_khoraki = ?
        WHERE id = ?`,
-    ).run(name, registrationNo, driverName, dieselRate, defaultMaalPrice, id);
+    ).run(
+      name,
+      registrationNo,
+      driverName,
+      dieselRate,
+      defaultMaalPrice,
+      defaultDailyKhoraki,
+      id,
+    );
 
     const truck = db.prepare('SELECT * FROM trucks WHERE id = ?').get(id);
     res.json({ truck });
@@ -774,7 +793,19 @@ export function createApp(db, options = {}) {
       });
     }
 
+    const khorakiDays = Math.max(0, round2(toNumber(req.body?.khoraki_days, 0)));
+    const khorakiRate = Math.max(0, round2(toNumber(req.body?.khoraki_rate, 0)));
+
     const itemsSnapshot = {
+      ...(khorakiDays > 0 && khorakiRate > 0
+        ? {
+            khoraki: {
+              days: khorakiDays,
+              rate: khorakiRate,
+              amount: driverWageDeducted,
+            },
+          }
+        : {}),
       expenses: preview.unsettled_expenses.map((e) => ({
         date: e.expense_date,
         label: e.description || e.category,
@@ -1288,6 +1319,8 @@ export function createApp(db, options = {}) {
 
     const driverName = String(req.body?.driver_name || '').trim();
     const baseSalary = Math.max(0, round2(toNumber(req.body?.base_salary, 0)));
+    const dailyKhoraki = Math.max(0, round2(toNumber(req.body?.daily_khoraki, 0)));
+    const khorakiDays = Math.max(0, round2(toNumber(req.body?.khoraki_days, 0)));
     const perTripBata = Math.max(0, round2(toNumber(req.body?.per_trip_bata, 0)));
     const commissionPct = Math.max(
       0,
@@ -1297,16 +1330,29 @@ export function createApp(db, options = {}) {
 
     db.prepare(
       `INSERT INTO driver_monthly_configs (
-         truck_id, month_key, driver_name, base_salary, per_trip_bata, commission_pct, notes, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         truck_id, month_key, driver_name, base_salary, daily_khoraki, khoraki_days,
+         per_trip_bata, commission_pct, notes, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(truck_id, month_key) DO UPDATE SET
          driver_name = excluded.driver_name,
          base_salary = excluded.base_salary,
+         daily_khoraki = excluded.daily_khoraki,
+         khoraki_days = excluded.khoraki_days,
          per_trip_bata = excluded.per_trip_bata,
          commission_pct = excluded.commission_pct,
          notes = excluded.notes,
          updated_at = datetime('now')`,
-    ).run(truckId, monthKey, driverName, baseSalary, perTripBata, commissionPct, notes);
+    ).run(
+      truckId,
+      monthKey,
+      driverName,
+      baseSalary,
+      dailyKhoraki,
+      khorakiDays,
+      perTripBata,
+      commissionPct,
+      notes,
+    );
 
     const config = db
       .prepare(

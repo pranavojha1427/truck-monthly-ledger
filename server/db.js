@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS trucks (
   default_driver_name TEXT DEFAULT '',
   default_diesel_rate REAL NOT NULL DEFAULT 95,
   default_maal_price REAL NOT NULL DEFAULT 0,
+  default_daily_khoraki REAL NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -43,6 +44,8 @@ CREATE TABLE IF NOT EXISTS driver_monthly_configs (
   month_key TEXT NOT NULL,
   driver_name TEXT DEFAULT '',
   base_salary REAL NOT NULL DEFAULT 0,
+  daily_khoraki REAL NOT NULL DEFAULT 0,
+  khoraki_days REAL NOT NULL DEFAULT 0,
   per_trip_bata REAL NOT NULL DEFAULT 0,
   commission_pct REAL NOT NULL DEFAULT 0,
   notes TEXT DEFAULT '',
@@ -198,6 +201,24 @@ function applyMigrations(db) {
     'hissabs',
     'items_json',
     "ALTER TABLE hissabs ADD COLUMN items_json TEXT DEFAULT '[]';",
+  );
+  ensureColumn(
+    db,
+    'trucks',
+    'default_daily_khoraki',
+    'ALTER TABLE trucks ADD COLUMN default_daily_khoraki REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'driver_monthly_configs',
+    'daily_khoraki',
+    'ALTER TABLE driver_monthly_configs ADD COLUMN daily_khoraki REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'driver_monthly_configs',
+    'khoraki_days',
+    'ALTER TABLE driver_monthly_configs ADD COLUMN khoraki_days REAL NOT NULL DEFAULT 0;',
   );
 }
 
