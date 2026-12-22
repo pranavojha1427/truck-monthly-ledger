@@ -124,6 +124,15 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // Starting Leftover Money (Opening Baki from before using app / previous month)
+  const [editingOldBaki, setEditingOldBaki] = useState(false);
+  const [oldBakiAmount, setOldBakiAmount] = useState(() =>
+    truck?.opening_baki_amount ? String(truck.opening_baki_amount) : '',
+  );
+  const [oldBakiMonth, setOldBakiMonth] = useState(
+    () => truck?.opening_baki_month || monthKey,
+  );
+
   // Separate standalone receipt for old / next-month Baki
   const [colForm, setColForm] = useState({
     collection_date: getDefaultDateForMonth(monthKey),
@@ -156,6 +165,9 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
       payment_mode: 'UPI',
       note: '',
     });
+    setEditingOldBaki(false);
+    setOldBakiAmount(truck?.opening_baki_amount ? String(truck.opening_baki_amount) : '');
+    setOldBakiMonth(truck?.opening_baki_month || monthKey);
   }, [truck?.id, monthKey]);
 
   useEffect(() => {
@@ -368,6 +380,36 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
     }
   }
 
+  async function handleSaveOldBaki(overrideAmount = null) {
+    if (!truck) return;
+    const amt =
+      overrideAmount !== null && overrideAmount !== undefined
+        ? Number(overrideAmount) || 0
+        : Number(oldBakiAmount) || 0;
+    const targetMonth = /^\d{4}-\d{2}$/.test(oldBakiMonth) ? oldBakiMonth : monthKey;
+    setSaving(true);
+    try {
+      await api.updateTruck(truck.id, {
+        opening_baki_amount: amt,
+        opening_baki_month: amt !== 0 ? targetMonth : '',
+      });
+      if (amt === 0) setOldBakiAmount('0');
+      setEditingOldBaki(false);
+      onNotify(
+        amt !== 0
+          ? `Old leftover Baki (${formatINR(amt)} from ${formatMonthLabel(targetMonth)}) saved!`
+          : 'Old leftover Baki cleared.',
+        'success',
+      );
+      await onChanged();
+      await fetchPreview();
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleAddStandaloneCollection(e) {
     e.preventDefault();
     if (!truck) return;
@@ -467,6 +509,98 @@ export function HissabTab({ summary, monthKey, onChanged, onOpenTrips, onNotify 
                   />
                 </label>
               </div>
+            </div>
+
+            {/* Quick Starting Old Leftover Baki Banner (for money left from before starting the app) */}
+            <div className="border-b border-amber-200/80 bg-amber-50/70 px-4 py-2.5 text-xs">
+              {!editingOldBaki ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-amber-950">
+                    {truck?.opening_baki_amount ? (
+                      <>
+                        <strong>Old Leftover Baki Entered:</strong>{' '}
+                        {formatINR(truck.opening_baki_amount)}{' '}
+                        <span className="text-amber-800">
+                          (from {formatMonthLabel(truck.opening_baki_month || monthKey)})
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        <strong>Last month money left before this?</strong> Add your starting
+                        leftover balance here.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOldBakiAmount(
+                        truck?.opening_baki_amount ? String(truck.opening_baki_amount) : '',
+                      );
+                      setOldBakiMonth(truck?.opening_baki_month || monthKey);
+                      setEditingOldBaki(true);
+                    }}
+                    className="rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                  >
+                    {truck?.opening_baki_amount ? 'Edit Old Baki' : '+ Add Last Month Left'}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold text-amber-950">
+                      Last Month Leftover Amount (₹)
+                    </span>
+                    <input
+                      aria-label="Last month leftover amount"
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      placeholder="e.g. 19000"
+                      value={oldBakiAmount}
+                      onChange={(e) => setOldBakiAmount(e.target.value)}
+                      className="w-36 rounded-md border border-amber-400 bg-white px-2.5 py-1.5 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold text-amber-950">
+                      Add From Month
+                    </span>
+                    <input
+                      aria-label="Old baki starting month"
+                      type="month"
+                      value={oldBakiMonth}
+                      onChange={(e) => setOldBakiMonth(e.target.value)}
+                      className="rounded-md border border-amber-400 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSaveOldBaki()}
+                    className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    Save Old Baki
+                  </button>
+                  {truck?.opening_baki_amount ? (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveOldBaki(0)}
+                      className="rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setEditingOldBaki(false)}
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
 
             {preview?.pending_bhada_count > 0 && (

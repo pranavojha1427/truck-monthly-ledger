@@ -650,3 +650,61 @@ test('Daily Khoraki config, truck default_daily_khoraki, active_trip_days, and H
   const parsed = JSON.parse(hissabRes.data.hissab.items_json);
   assert.deepEqual(parsed.khoraki, { days: 10, rate: 300, amount: 3000 });
 });
+
+test('Manual starting leftover Baki applies at opening_baki_month and carries forward cleanly', async (t) => {
+  const srv = await startTestServer();
+  t.after(() => srv.close());
+
+  const truckRes = await apiJson(srv.baseUrl, '/api/trucks', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Truck Starting Baki',
+      opening_baki_amount: 19000,
+      opening_baki_month: '2026-11',
+    }),
+  });
+  assert.equal(truckRes.status, 201);
+  const truckId = truckRes.data.truck.id;
+
+  // Before opening_baki_month (Oct) => 0
+  const octSummary = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-10`);
+  assert.equal(octSummary.data.totals.opening_baki, 0);
+
+  // Starting month (Nov) => 19000 opening Baki
+  const novSummary = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-11`);
+  assert.equal(novSummary.data.totals.opening_baki, 19000);
+  assert.equal(novSummary.data.totals.closing_baki, 19000);
+
+  // Add Nov trip (bhada 10000) & Nov payment (5000) => Dec opening should be 19000 + 10000 - 5000 = 24000
+  await apiJson(srv.baseUrl, '/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({ truck_id: truckId, trip_date: '2026-11-15', place: 'Mankar', bhada: 10000 }),
+  });
+  await apiJson(srv.baseUrl, '/api/driver-collections', {
+    method: 'POST',
+    body: JSON.stringify({ truck_id: truckId, collection_date: '2026-11-20', amount: 5000, payment_mode: 'UPI' }),
+  });
+
+  const decPreview = await apiJson(
+    srv.baseUrl,
+    `/api/hissabs/preview?truckId=${truckId}&month=2026-12&from=2026-12-01&to=2026-12-10`,
+  );
+  assert.equal(decPreview.status, 200);
+  assert.equal(decPreview.data.opening_baki_month, 24000);
+  assert.equal(decPreview.data.previous_unpaid_baki, 24000);
+
+  // Move starting leftover Baki directly to Dec (e.g. if user had untouched Nov in Excel)
+  const updRes = await apiJson(srv.baseUrl, `/api/trucks/${truckId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ opening_baki_amount: 19000, opening_baki_month: '2026-12' }),
+  });
+  assert.equal(updRes.status, 200);
+
+  const novAfterMove = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-11`);
+  assert.equal(novAfterMove.data.totals.opening_baki, 0);
+  assert.equal(novAfterMove.data.totals.closing_baki, 5000);
+
+  // Dec gets Nov closing (5000) + manual Dec starting Baki (19000) = 24000 once
+  const decSummaryAfterMove = await apiJson(srv.baseUrl, `/api/summary?truckId=${truckId}&month=2026-12`);
+  assert.equal(decSummaryAfterMove.data.totals.opening_baki, 24000);
+});

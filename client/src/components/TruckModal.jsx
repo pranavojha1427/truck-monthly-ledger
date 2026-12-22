@@ -9,6 +9,8 @@ const EMPTY_TRUCK = {
   default_diesel_rate: '95',
   default_maal_price: '0',
   default_daily_khoraki: '0',
+  opening_baki_amount: '0',
+  opening_baki_month: '',
 };
 
 export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, onClose, onNotify }) {
@@ -25,6 +27,8 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
           default_diesel_rate: String(editingTruck.default_diesel_rate ?? 95),
           default_maal_price: String(editingTruck.default_maal_price ?? 0),
           default_daily_khoraki: String(editingTruck.default_daily_khoraki ?? 0),
+          opening_baki_amount: String(editingTruck.opening_baki_amount ?? 0),
+          opening_baki_month: editingTruck.opening_baki_month || '',
         }
       : EMPTY_TRUCK,
   );
@@ -41,6 +45,8 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
       default_diesel_rate: String(t.default_diesel_rate ?? 95),
       default_maal_price: String(t.default_maal_price ?? 0),
       default_daily_khoraki: String(t.default_daily_khoraki ?? 0),
+      opening_baki_amount: String(t.opening_baki_amount ?? 0),
+      opening_baki_month: t.opening_baki_month || '',
     });
   }
 
@@ -65,6 +71,8 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
         default_diesel_rate: Number(form.default_diesel_rate) || 0,
         default_maal_price: Number(form.default_maal_price) || 0,
         default_daily_khoraki: Number(form.default_daily_khoraki) || 0,
+        opening_baki_amount: Number(form.opening_baki_amount) || 0,
+        opening_baki_month: form.opening_baki_month || '',
       };
       if (creating) {
         const res = await api.createTruck(payload);
@@ -339,6 +347,38 @@ export function TruckModal({ trucks, activeTruckId, onSelectTruck, onChanged, on
                     setForm({ ...form, default_daily_khoraki: e.target.value })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-700">
+                  Old Leftover Baki (₹)
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="0"
+                  value={form.opening_baki_amount}
+                  onChange={(e) =>
+                    setForm({ ...form, opening_baki_amount: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-700">
+                  Baki Starting Month
+                </span>
+                <input
+                  type="month"
+                  value={form.opening_baki_month}
+                  onChange={(e) =>
+                    setForm({ ...form, opening_baki_month: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-teal-600 focus:outline-none"
                 />
               </label>
             </div>

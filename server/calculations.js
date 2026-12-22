@@ -334,3 +334,43 @@ export function computeMonthlySummary({
     driver_collections: driverCollections,
   };
 }
+
+/**
+ * Roll forward prior months' closing_baki into targetMonthKey, applying any manual
+ * starting leftover Baki once at its configured opening_baki_month.
+ */
+export function computeOpeningBaki({
+  truck,
+  targetMonthKey,
+  priorMonths = [],
+  getMonthRaw,
+}) {
+  const startBaki = round2(toNumber(truck?.opening_baki_amount, 0));
+  const rawStartMonth = String(truck?.opening_baki_month || '').trim();
+  const startMonth = /^\d{4}-\d{2}$/.test(rawStartMonth) ? rawStartMonth : '';
+
+  let runningBaki = 0;
+  let appliedStart = false;
+
+  const sortedPrior = [...priorMonths].filter((m) => m < targetMonthKey).sort();
+  for (const m of sortedPrior) {
+    if (!appliedStart && startBaki !== 0 && (!startMonth || m >= startMonth)) {
+      runningBaki = round2(runningBaki + startBaki);
+      appliedStart = true;
+    }
+    const raw = getMonthRaw(m);
+    const summary = computeMonthlySummary({
+      truck,
+      monthKey: m,
+      ...raw,
+      openingBaki: runningBaki,
+    });
+    runningBaki = summary.totals.closing_baki;
+  }
+
+  if (!appliedStart && startBaki !== 0 && (!startMonth || targetMonthKey >= startMonth)) {
+    runningBaki = round2(runningBaki + startBaki);
+  }
+
+  return round2(runningBaki);
+}

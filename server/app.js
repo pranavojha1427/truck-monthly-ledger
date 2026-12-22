@@ -6,6 +6,7 @@ import {
   EXPENSE_CATEGORIES,
   PAYMENT_MODES,
   computeMonthlySummary,
+  computeOpeningBaki,
   computeTripMetrics,
   round2,
   toMonthKey,
@@ -105,26 +106,25 @@ function listAvailableMonths(db, truckId) {
     )
     .all(truckId, truckId, truckId, truckId, truckId, truckId, truckId);
 
-  return rows.map((r) => r.month_key);
+  const truck = db.prepare('SELECT opening_baki_amount, opening_baki_month FROM trucks WHERE id = ?').get(truckId);
+  const months = new Set(rows.map((r) => r.month_key));
+  if (
+    truck &&
+    round2(toNumber(truck.opening_baki_amount, 0)) !== 0 &&
+    /^\d{4}-\d{2}$/.test(String(truck.opening_baki_month || '').trim())
+  ) {
+    months.add(String(truck.opening_baki_month).trim());
+  }
+  return Array.from(months).sort((a, b) => (a < b ? 1 : -1));
 }
 
 function computeOpeningBakiBeforeMonth(db, truck, targetMonthKey) {
-  const priorMonths = listAvailableMonths(db, truck.id)
-    .filter((m) => m < targetMonthKey)
-    .sort();
-
-  let runningBaki = 0;
-  for (const m of priorMonths) {
-    const raw = getMonthRawInputs(db, truck.id, m);
-    const summary = computeMonthlySummary({
-      truck,
-      monthKey: m,
-      ...raw,
-      openingBaki: runningBaki,
-    });
-    runningBaki = summary.totals.closing_baki;
-  }
-  return round2(runningBaki);
+  return computeOpeningBaki({
+    truck,
+    targetMonthKey,
+    priorMonths: listAvailableMonths(db, truck.id),
+    getMonthRaw: (m) => getMonthRawInputs(db, truck.id, m),
+  });
 }
 
 function getMonthlyData(db, truckId, monthKey) {
@@ -439,8 +439,8 @@ export function createApp(db, options = {}) {
       }
 
       const insertTruck = db.prepare(
-        `INSERT INTO trucks (id, name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO trucks (id, name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki, opening_baki_amount, opening_baki_month, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const t of payload.trucks || []) {
         insertTruck.run(
@@ -451,6 +451,8 @@ export function createApp(db, options = {}) {
           toNumber(t.default_diesel_rate, DEFAULT_DIESEL_RATE),
           toNumber(t.default_maal_price, 0),
           toNumber(t.default_daily_khoraki, 0),
+          round2(toNumber(t.opening_baki_amount, 0)),
+          String(t.opening_baki_month || '').trim(),
           t.created_at || new Date().toISOString(),
         );
       }
@@ -642,13 +644,25 @@ export function createApp(db, options = {}) {
       0,
       round2(toNumber(req.body?.default_daily_khoraki, 0)),
     );
+    const openingBakiAmount = round2(toNumber(req.body?.opening_baki_amount, 0));
+    const rawOpeningMonth = String(req.body?.opening_baki_month || '').trim();
+    const openingBakiMonth = /^\d{4}-\d{2}$/.test(rawOpeningMonth) ? rawOpeningMonth : '';
 
     const result = db
       .prepare(
-        `INSERT INTO trucks (name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO trucks (name, registration_no, default_driver_name, default_diesel_rate, default_maal_price, default_daily_khoraki, opening_baki_amount, opening_baki_month)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(name, registrationNo, driverName, dieselRate, defaultMaalPrice, defaultDailyKhoraki);
+      .run(
+        name,
+        registrationNo,
+        driverName,
+        dieselRate,
+        defaultMaalPrice,
+        defaultDailyKhoraki,
+        openingBakiAmount,
+        openingBakiMonth,
+      );
 
     const truck = db
       .prepare('SELECT * FROM trucks WHERE id = ?')
@@ -682,11 +696,21 @@ export function createApp(db, options = {}) {
       0,
       round2(toNumber(req.body?.default_daily_khoraki, existing.default_daily_khoraki || 0)),
     );
+    const openingBakiAmount =
+      req.body?.opening_baki_amount !== undefined
+        ? round2(toNumber(req.body.opening_baki_amount, 0))
+        : round2(toNumber(existing.opening_baki_amount, 0));
+    const rawOpeningMonth =
+      req.body?.opening_baki_month !== undefined
+        ? String(req.body.opening_baki_month || '').trim()
+        : String(existing.opening_baki_month || '').trim();
+    const openingBakiMonth = /^\d{4}-\d{2}$/.test(rawOpeningMonth) ? rawOpeningMonth : '';
 
     db.prepare(
       `UPDATE trucks
        SET name = ?, registration_no = ?, default_driver_name = ?,
-           default_diesel_rate = ?, default_maal_price = ?, default_daily_khoraki = ?
+           default_diesel_rate = ?, default_maal_price = ?, default_daily_khoraki = ?,
+           opening_baki_amount = ?, opening_baki_month = ?
        WHERE id = ?`,
     ).run(
       name,
@@ -695,6 +719,8 @@ export function createApp(db, options = {}) {
       dieselRate,
       defaultMaalPrice,
       defaultDailyKhoraki,
+      openingBakiAmount,
+      openingBakiMonth,
       id,
     );
 

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS trucks (
   default_diesel_rate REAL NOT NULL DEFAULT 95,
   default_maal_price REAL NOT NULL DEFAULT 0,
   default_daily_khoraki REAL NOT NULL DEFAULT 0,
+  opening_baki_amount REAL NOT NULL DEFAULT 0,
+  opening_baki_month TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -219,6 +221,18 @@ function applyMigrations(db) {
     'driver_monthly_configs',
     'khoraki_days',
     'ALTER TABLE driver_monthly_configs ADD COLUMN khoraki_days REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'trucks',
+    'opening_baki_amount',
+    'ALTER TABLE trucks ADD COLUMN opening_baki_amount REAL NOT NULL DEFAULT 0;',
+  );
+  ensureColumn(
+    db,
+    'trucks',
+    'opening_baki_month',
+    "ALTER TABLE trucks ADD COLUMN opening_baki_month TEXT NOT NULL DEFAULT '';",
   );
 }
 

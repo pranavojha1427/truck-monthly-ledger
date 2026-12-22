@@ -110,4 +110,14 @@ test('jsonLedgerEngine emits clean batch upserts/deletes and matches Hissab calc
 
   const decSummary = await store.getSummary(truckId, '2026-12');
   assert.equal(decSummary.totals.opening_baki, 28000);
+
+  // Manual starting leftover Baki for Dec carries into Jan without double counting
+  await store.updateTruck(truckId, {
+    opening_baki_amount: 19000,
+    opening_baki_month: '2026-12',
+  });
+  const decWithManual = await store.getSummary(truckId, '2026-12');
+  assert.equal(decWithManual.totals.opening_baki, 47000);
+  const janWithManual = await store.getSummary(truckId, '2027-01');
+  assert.equal(janWithManual.totals.opening_baki, 47000);
 });

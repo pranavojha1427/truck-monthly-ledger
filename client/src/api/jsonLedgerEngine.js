@@ -3,6 +3,7 @@ import {
   EXPENSE_CATEGORIES,
   PAYMENT_MODES,
   computeMonthlySummary,
+  computeOpeningBaki,
   computeTripMetrics,
   round2,
   toMonthKey,
@@ -47,6 +48,8 @@ export function createEmptyLedgerData(options = {}) {
         default_diesel_rate: DEFAULT_DIESEL_RATE,
         default_maal_price: 0,
         default_daily_khoraki: 0,
+        opening_baki_amount: 0,
+        opening_baki_month: '',
         created_at: new Date().toISOString(),
       },
     ],
@@ -125,7 +128,10 @@ export function hasMeaningfulLedgerData(db) {
       (db.trucks && db.trucks.length > 1) ||
       (db.trucks &&
         db.trucks.length === 1 &&
-        (db.trucks[0].name !== 'My Truck' || Boolean(db.trucks[0].registration_no))),
+        (db.trucks[0].name !== 'My Truck' ||
+          Boolean(db.trucks[0].registration_no) ||
+          Number(db.trucks[0].default_daily_khoraki) > 0 ||
+          Number(db.trucks[0].opening_baki_amount) !== 0)),
   );
 }
 
@@ -145,6 +151,14 @@ function listAvailableMonths(db, truckId) {
   for (const h of db.hissabs) if (Number(h.truck_id) === id) set.add(h.month_key);
   for (const dc of db.driver_collections) if (Number(dc.truck_id) === id) set.add(dc.month_key);
   for (const sr of db.saved_reports) if (Number(sr.truck_id) === id) set.add(sr.month_key);
+  const truck = (db.trucks || []).find((t) => Number(t.id) === id);
+  if (
+    truck &&
+    round2(toNumber(truck.opening_baki_amount, 0)) !== 0 &&
+    /^\d{4}-\d{2}$/.test(String(truck.opening_baki_month || '').trim())
+  ) {
+    set.add(String(truck.opening_baki_month).trim());
+  }
   return Array.from(set).sort((a, b) => (a < b ? 1 : -1));
 }
 
@@ -180,21 +194,12 @@ function getMonthRawInputs(db, truckId, monthKey) {
 }
 
 function computeOpeningBakiBeforeMonth(db, truck, targetMonthKey) {
-  const priorMonths = listAvailableMonths(db, truck.id)
-    .filter((m) => m < targetMonthKey)
-    .sort();
-  let running = 0;
-  for (const m of priorMonths) {
-    const raw = getMonthRawInputs(db, truck.id, m);
-    const s = computeMonthlySummary({
-      truck,
-      monthKey: m,
-      ...raw,
-      openingBaki: running,
-    });
-    running = s.totals.closing_baki;
-  }
-  return round2(running);
+  return computeOpeningBaki({
+    truck,
+    targetMonthKey,
+    priorMonths: listAvailableMonths(db, truck.id),
+    getMonthRaw: (m) => getMonthRawInputs(db, truck.id, m),
+  });
 }
 
 function getMonthlyData(db, truckId, monthKey) {
@@ -463,6 +468,10 @@ export function createJsonLedgerStore({
         ),
         default_maal_price: Math.max(0, round2(toNumber(payload?.default_maal_price, 0))),
         default_daily_khoraki: Math.max(0, round2(toNumber(payload?.default_daily_khoraki, 0))),
+        opening_baki_amount: round2(toNumber(payload?.opening_baki_amount, 0)),
+        opening_baki_month: /^\d{4}-\d{2}$/.test(String(payload?.opening_baki_month || '').trim())
+          ? String(payload.opening_baki_month).trim()
+          : '',
         created_at: new Date().toISOString(),
       };
       db.trucks.push(truck);
@@ -492,6 +501,13 @@ export function createJsonLedgerStore({
         0,
         round2(toNumber(payload?.default_daily_khoraki, truck.default_daily_khoraki || 0)),
       );
+      if (payload?.opening_baki_amount !== undefined) {
+        truck.opening_baki_amount = round2(toNumber(payload.opening_baki_amount, 0));
+      }
+      if (payload?.opening_baki_month !== undefined) {
+        const mStr = String(payload.opening_baki_month || '').trim();
+        truck.opening_baki_month = /^\d{4}-\d{2}$/.test(mStr) ? mStr : '';
+      }
       await saveChanges(db, { upserts: [{ table: 'trucks', record: truck }] });
       return { truck };
     },
