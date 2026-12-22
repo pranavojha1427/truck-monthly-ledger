@@ -133,6 +133,11 @@ export default function App() {
       try {
         const data = await api.getSummary(truckId, month);
         setSummary(data);
+        if (data?.truck) {
+          setTrucks((prev) =>
+            prev.map((t) => (t.id === data.truck.id ? data.truck : t)),
+          );
+        }
       } catch (err) {
         notify(err.message, 'error');
       } finally {
